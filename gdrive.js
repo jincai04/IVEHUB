@@ -39,6 +39,14 @@ window.IVEDB = (function () {
       tech: { servers: [], domains: [], devices: [], tools: [] },
       life: { goals: [], timeline: [], records: [] },
       settings: { accent: '', compact: false, dash: { usage: true, favs: true, recent: true } },
+      ai: {
+        conversations: [],
+        memories: [],
+        captures: [],
+        docs: [],
+        settings: { provider: '', contextMessages: 12 },
+        usage: { aiCalls: 0, localAnswers: 0 }
+      },
       updated: 0
     };
   }
@@ -67,6 +75,16 @@ window.IVEDB = (function () {
     for (const k of Object.keys(b.life)) b.life[k] = Array.isArray(d.life && d.life[k]) ? d.life[k] : [];
     b.settings = Object.assign({ accent: '', compact: false }, d.settings || {});
     b.settings.dash = Object.assign({ usage: true, favs: true, recent: true }, (d.settings && d.settings.dash) || {});
+    // IVEZONE AI (additive — older documents get empty AI sections, nothing is dropped)
+    const aiOld = d.ai && typeof d.ai === 'object' ? d.ai : {};
+    b.ai = {
+      conversations: Array.isArray(aiOld.conversations) ? aiOld.conversations : [],
+      memories: Array.isArray(aiOld.memories) ? aiOld.memories : [],
+      captures: Array.isArray(aiOld.captures) ? aiOld.captures : [],
+      docs: Array.isArray(aiOld.docs) ? aiOld.docs : [],
+      settings: Object.assign({ provider: '', contextMessages: 12 }, aiOld.settings || {}),
+      usage: Object.assign({ aiCalls: 0, localAnswers: 0 }, aiOld.usage || {})
+    };
     b.updated = d.updated || 0;
     return b;
   }

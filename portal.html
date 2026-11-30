@@ -3,6 +3,7 @@
 <script src="config.js"></script>
 <script src="gdrive.js"></script>
 <script src="github.js"></script>
+<script src="ai.js"></script>
 <style>
  *{box-sizing:border-box}
  :root{--acc:#38bdf8;--accbg:rgba(56,189,248,.12);--accbrd:rgba(56,189,248,.4)}
@@ -158,6 +159,56 @@
  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);z-index:50;background:rgba(10,16,30,.95);border:1px solid rgba(125,211,252,.35);color:#c7d4e4;padding:12px 22px;border-radius:14px;font-size:.82rem;box-shadow:0 18px 50px rgba(2,8,23,.7);transition:transform .4s cubic-bezier(.22,1,.36,1);max-width:88vw}
  .toast.show{transform:translateX(-50%) translateY(0)}
  .toast.err{border-color:rgba(248,113,113,.45)}
+ /* ---------- AI module ---------- */
+ .mobonly{display:none}
+ .chatwrap{display:flex;gap:14px;align-items:stretch}
+ .chatlist{width:260px;flex:none;display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 220px)}
+ .convscroll{overflow-y:auto;display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
+ .convitem{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;transition:border-color .2s,transform .2s;border-left:3px solid transparent}
+ .convitem:hover{transform:translateY(-1px);border-color:rgba(125,211,252,.4)}
+ .convitem.on{border-left-color:var(--acc);background:var(--accbg)}
+ .convitem .cmain{flex:1;min-width:0}
+ .convitem .ct{display:block;font-weight:650;font-size:.86rem;color:#eef4fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .convitem .cm{display:block;color:#5b7189;font-size:.64rem;margin-top:2px}
+ .chatpane{flex:1;min-width:0;display:flex;flex-direction:column;height:calc(100vh - 220px);min-height:420px}
+ .chathead{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+ .chathead .cht{font-weight:700;font-size:.95rem;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .msgs{flex:1;overflow-y:auto;padding:18px 16px;display:flex;flex-direction:column;gap:14px}
+ .msg{max-width:85%;padding:11px 15px;border-radius:15px;font-size:.88rem;line-height:1.6;word-break:break-word;animation:fadeUp .3s ease both}
+ .msg.user{align-self:flex-end;background:var(--accbg);border:1px solid var(--accbrd);border-bottom-right-radius:5px;white-space:pre-wrap}
+ .msg.ai{align-self:flex-start;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-bottom-left-radius:5px}
+ .msg.ai ul,.msg.ai ol{margin:6px 0 6px 18px;padding:0}
+ .msg.ai li{margin:2px 0}
+ .msg.ai code{background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.08);border-radius:6px;padding:1px 5px;font-size:.8em}
+ .msg.ai pre{background:#0a1220;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px 12px;overflow-x:auto;margin:8px 0}
+ .msg.ai pre code{background:none;border:none;padding:0}
+ .msg .via{display:inline-block;margin-bottom:6px;font-size:.6rem;letter-spacing:1px;text-transform:uppercase;color:#5b7189;border:1px solid rgba(255,255,255,.1);padding:1px 8px;border-radius:99px}
+ .msgacts{display:flex;gap:2px;margin-top:6px}
+ .msgacts .abtn{font-size:.75rem;padding:2px 6px}
+ .chatinput{display:flex;gap:10px;padding:12px 14px;border-top:1px solid rgba(255,255,255,.08)}
+ .chatinput textarea{flex:1;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#e8edf5;padding:11px 14px;border-radius:13px;font-size:.9rem;outline:none;font-family:inherit;resize:none;min-height:44px;max-height:140px}
+ .chatinput textarea:focus{border-color:var(--accbrd)}
+ .sendbtn{background:var(--accbg);border:1px solid var(--accbrd);color:var(--acc);padding:0 20px;border-radius:13px;font-size:1rem;cursor:pointer;transition:filter .2s}
+ .sendbtn:hover{filter:brightness(1.5)}
+ .sendbtn:disabled{opacity:.45;cursor:default}
+ .suggbar{display:flex;gap:8px;flex-wrap:wrap;padding:0 14px 10px}
+ .sugg{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#8aa0b8;font-size:.68rem;padding:5px 12px;border-radius:99px;cursor:pointer;transition:all .2s}
+ .sugg:hover{color:var(--acc);border-color:var(--accbrd)}
+ .typing{align-self:flex-start;color:#5b7189;font-size:.78rem;display:flex;gap:5px;align-items:center;padding:4px 2px}
+ .typing i{width:6px;height:6px;border-radius:50%;background:#5b7189;animation:tybounce 1s ease infinite;display:inline-block;margin-right:2px}
+ .typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+ @keyframes tybounce{50%{transform:translateY(-5px);opacity:.5}}
+ .imp{color:#fbbf24;font-size:.7rem;letter-spacing:1px}
+ .select{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#e8edf5;padding:9px 12px;border-radius:12px;font-size:.8rem;outline:none;font-family:inherit}
+ .capitem{display:flex;align-items:flex-start;gap:12px;padding:13px 16px}
+ .capitem .capbody{flex:1;min-width:0}
+ @media (max-width:900px){
+  .chatwrap{flex-direction:column}
+  .chatlist{width:100%;max-height:none}
+  .chatlist.hidden{display:none}
+  .chatpane{height:calc(100vh - 300px);min-height:340px}
+  .mobonly{display:inline-block}
+ }
  @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
  @media (max-width:900px){
   .sidebar{transform:translateX(-105%)}
@@ -200,6 +251,7 @@ const NAV = [
  {id:'code', icon:'💻', label:'Code', subs:[['repos','Repositories']]},
  {id:'projects', icon:'🚀', label:'Projects', subs:[['active','Active Projects'],['completed','Completed Projects'],['history','Project History']]},
  {id:'brain', icon:'🧠', label:'My Brain', subs:[['notes','Notes'],['ideas','Ideas'],['knowledge','Knowledge'],['bookmarks','Bookmarks']]},
+ {id:'ai', icon:'🤖', label:'AI', subs:[['chat','Chat'],['captures','Quick Capture'],['memory','Memory']]},
  {id:'tech', icon:'🖥️', label:'My Tech', subs:[['servers','Servers'],['domains','Domains'],['devices','Devices'],['tools','Tools']]},
  {id:'life', icon:'🌱', label:'My Life', subs:[['goals','Goals'],['timeline','Timeline'],['records','Personal Records']]},
  {id:'settings', icon:'⚙️', label:'Settings', subs:[['appearance','Appearance'],['dashboard','Dashboard Customization'],['appmgmt','App Management'],['backup','Backup & Sync']]}
@@ -492,6 +544,61 @@ const VIEWS = {
  'brain/ideas': brainView('ideas','Ideas'),
  'brain/knowledge': brainView('knowledge','Knowledge'),
  'brain/bookmarks': brainView('bookmarks','Bookmarks'),
+ 'ai/chat'(){
+  const n = IVEAI.chat.list().length;
+  return `<div id="airoot"><div class="ph"><h1>AI Chat</h1><div class="sub">${n} conversation${n===1?'':'s'} · local mode — scripts, memory & your data, no API needed</div></div>
+  <div class="chatwrap">
+   <aside class="chatlist" id="chatlist">
+    <button class="addbtn" id="newchat" style="text-align:center">＋ NEW CHAT</button>
+    <input class="search" id="convsearch" placeholder="Search conversations…">
+    <div class="convscroll" id="convscroll"></div>
+   </aside>
+   <section class="glass chatpane" id="chatpane">
+    <div class="chathead">
+     <button class="btn mobonly" id="chatsbtn">☰ CHATS</button>
+     <span class="cht" id="chatheadtitle"></span>
+     <button class="abtn" id="chren" title="Rename conversation">✎</button>
+     <button class="abtn del" id="chdel" title="Delete conversation">🗑</button>
+    </div>
+    <div class="msgs" id="msgs"></div>
+    <div class="suggbar" id="suggbar"></div>
+    <form class="chatinput" id="chatform">
+     <textarea id="chatinput" rows="1" placeholder="Message — try: help · 15% of 240 · remember that … · idea: …"></textarea>
+     <button class="sendbtn" id="sendbtn" type="submit" title="Send">➤</button>
+    </form>
+   </section>
+  </div></div>`;
+ },
+ 'ai/captures'(){
+  const projOpts = D().projects.filter(p => p.status !== 'done');
+  return `<div id="airoot"><div class="ph"><h1>Quick Capture</h1><div class="sub">Save first, organize later — no AI needed</div></div>
+  <div class="glass card" style="padding:18px 20px;margin-bottom:16px">
+   <textarea id="captext" rows="2" placeholder="Capture anything — an idea, task, note, reminder… (⌘/Ctrl+Enter to save)" style="width:100%;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#e8edf5;padding:12px 14px;border-radius:12px;font-size:.9rem;outline:none;font-family:inherit;resize:vertical"></textarea>
+   <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;align-items:center">
+    <select class="select" id="captype">${IVEAI.CAPTURE_TYPES.map(t => `<option value="${t}">${t}</option>`).join('')}</select>
+    <select class="select" id="capproj"><option value="">no project</option>${projOpts.map(p => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select>
+    <button class="addbtn" id="capadd">📌 CAPTURE</button>
+    <span class="icard-meta" id="capstat"></span>
+   </div>
+  </div>
+  <div class="tools">
+   <input class="search" id="capsearch" placeholder="Search captures…">
+   <select class="select" id="captypefilter"><option value="">all types</option>${IVEAI.CAPTURE_TYPES.map(t => `<option value="${t}">${t}</option>`).join('')}</select>
+   <select class="select" id="capshow"><option value="open">open</option><option value="done">done</option><option value="all">all</option></select>
+  </div>
+  <div id="capgrid"></div></div>`;
+ },
+ 'ai/memory'(){
+  return `<div id="airoot"><div class="ph"><h1>Memory</h1><div class="sub">What IVEZONE AI permanently knows — you control everything</div></div>
+  <div class="stats" id="memstats"></div>
+  <div class="tools">
+   <input class="search" id="memsearch" placeholder="Search memories…">
+   <select class="select" id="memcat"><option value="">all categories</option>${IVEAI.CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
+   <select class="select" id="memsort"><option value="updated">recent updates</option><option value="created">timeline (created)</option><option value="importance">importance</option></select>
+   <button class="addbtn" id="memadd">＋ ADD MEMORY</button>
+  </div>
+  <div id="memgrid"></div></div>`;
+ },
  'tech/servers'(){ return techView('servers')(); },
  'tech/domains'(){ return techView('domains')(); },
  'tech/devices'(){ return techView('devices')(); },
@@ -811,6 +918,294 @@ function saveApp(){
  IVEDB.save(); closeModal(); render(); toast('Saved ✓');
 }
 
+/* ---------------- AI: chat / quick capture / memory ---------------- */
+const AI_VIA = { script:'🧮 script', db:'🗄 data', memory:'🧠 memory', capture:'📌 capture', help:'ℹ help', local:'💡 local', ai:'✨ ai', error:'⚠ error' };
+function copyText(t){
+ if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).then(() => toast('Copied ✓')).catch(() => fallbackCopy(t));
+ fallbackCopy(t);
+}
+function fallbackCopy(t){
+ const ta = document.createElement('textarea');
+ ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+ document.body.appendChild(ta); ta.select();
+ try { document.execCommand('copy'); toast('Copied ✓'); } catch (e) { toast('Copy failed', true); }
+ ta.remove();
+}
+function currentConvId(){
+ const p = route().param;
+ if (p && IVEAI.chat.get(p)) return p;
+ const latest = IVEAI.chat.list()[0];
+ return latest ? latest.id : null;
+}
+function renderConvList(activeId){
+ const el = document.getElementById('convscroll'); if (!el) return;
+ const q = (document.getElementById('convsearch') || {}).value || '';
+ let list = IVEAI.chat.list();
+ if (q) list = list.filter(c => c.title.toLowerCase().indexOf(q.toLowerCase()) >= 0);
+ el.innerHTML = list.map(c => `<div class="glass convitem${c.id===activeId?' on':''}" data-conv="${esc(c.id)}">
+  <div class="cmain"><span class="ct">${esc(c.title)}</span><span class="cm">${c.messages.length} msg · ${ago(c.updated||c.created)}</span></div>
+  <div class="acts"><button class="abtn" data-renconv="${esc(c.id)}" title="Rename">✎</button><button class="abtn del" data-delconv="${esc(c.id)}" title="Delete">🗑</button></div></div>`).join('')
+  || '<div class="empty">No conversations yet — click ＋ NEW CHAT.</div>';
+}
+function renderChatMessages(convId){
+ const msgs = document.getElementById('msgs'); if (!msgs) return;
+ const conv = convId ? IVEAI.chat.get(convId) : null;
+ const head = document.getElementById('chatheadtitle');
+ if (head) head.textContent = conv ? conv.title : '';
+ if (!conv || !conv.messages.length) {
+  msgs.innerHTML = `<div class="empty" style="margin:auto;max-width:520px"><div style="font-size:2.2rem;margin-bottom:10px">🤖</div>
+   <b>Local mode — everything works offline.</b><br><br>
+   Math · percentages · dates · memory (<code>remember that …</code>) · capture (<code>idea: …</code>)<br>
+   search your notes/projects/tasks · project reports<br><br>Type <b>help</b> for the full list.</div>`;
+  document.getElementById('suggbar').innerHTML = ['help','15% of 240','days until 2027-01-01','remember that …','idea: …','project report','search notes']
+   .map(s => `<button class="sugg" type="button" data-sugg="${esc(s)}">${esc(s)}</button>`).join('');
+  return;
+ }
+ let lastAi = -1;
+ conv.messages.forEach((m, i) => { if (m.role === 'assistant') lastAi = i; });
+ msgs.innerHTML = conv.messages.map((m, i) => {
+  if (m.role === 'user') return `<div class="msg user">${esc(m.content)}</div>`;
+  const isLast = i === lastAi;
+  return `<div class="msg ai"><span class="via">${AI_VIA[m.via] || '💡 local'} · ${new Date(m.ts||Date.now()).toLocaleTimeString('en-MY',{hour:'2-digit',minute:'2-digit'})}</span><div class="mbody">${IVEAI.md(m.content)}</div>
+   <div class="msgacts"><button class="abtn" data-copymsg="${esc(m.id)}" title="Copy reply">⧉ copy</button>${isLast?'<button class="abtn" data-regen="1" title="Regenerate reply">⟳ regenerate</button>':''}</div></div>`;
+ }).join('');
+ document.getElementById('suggbar').innerHTML = '';
+ msgs.scrollTop = msgs.scrollHeight;
+}
+async function submitChat(convId){
+ const ta = document.getElementById('chatinput');
+ const text = ta.value.trim(); if (!text) return;
+ let cid = convId;
+ if (!cid) { cid = IVEAI.chat.create().id; }
+ const send = document.getElementById('sendbtn');
+ ta.value = ''; ta.disabled = true; send.disabled = true;
+ const msgs = document.getElementById('msgs');
+ msgs.insertAdjacentHTML('beforeend', '<div class="typing" id="typing"><i></i><i></i><i></i> working…</div>');
+ msgs.scrollTop = msgs.scrollHeight;
+ try { await IVEAI.chat.ask(cid, text); }
+ catch (e) { toast('Chat error: ' + e.message, true); }
+ ta.disabled = false; send.disabled = false; ta.focus();
+ if (cid !== route().param) location.hash = '#/ai/chat/' + cid;
+ else { renderConvList(cid); renderChatMessages(cid); }
+}
+function initChat(){
+ const root = document.getElementById('airoot'); if (!root) return;
+ const convId = currentConvId();
+ renderConvList(convId);
+ renderChatMessages(convId);
+ document.getElementById('newchat').onclick = () => { location.hash = '#/ai/chat/' + IVEAI.chat.create().id; };
+ document.getElementById('convsearch').oninput = () => renderConvList(currentConvId());
+ document.getElementById('chatsbtn').onclick = () => document.getElementById('chatlist').classList.toggle('hidden');
+ document.getElementById('chren').onclick = () => {
+  const cid = currentConvId(); const conv = cid && IVEAI.chat.get(cid);
+  if (!conv) return toast('No conversation selected', true);
+  openForm('Rename conversation', [{k:'title',label:'Title',ph:'Conversation name'}], {title: conv.title}, vals => {
+   if (!vals.title) { toast('Give it a title', true); return false; }
+   IVEAI.chat.rename(cid, vals.title); IVEDB.save();
+   document.getElementById('chatheadtitle').textContent = conv.title;
+   renderConvList(currentConvId()); toast('Renamed ✓');
+  });
+ };
+ document.getElementById('chdel').onclick = () => {
+  const cid = currentConvId(); if (!cid) return toast('No conversation selected', true);
+  const conv = IVEAI.chat.get(cid);
+  if (!confirm('Delete conversation "' + conv.title + '"? This removes its messages permanently.')) return;
+  IVEAI.chat.remove(cid); IVEDB.save();
+  location.hash = '#/ai/chat';
+  toast('Conversation deleted');
+ };
+ root.addEventListener('click', e => {
+  const ren = e.target.closest('[data-renconv]');
+  if (ren) { document.getElementById('chren').onclick(); return; }
+  const del = e.target.closest('[data-delconv]');
+  if (del) { document.getElementById('chdel').onclick(); return; }
+  const conv = e.target.closest('[data-conv]');
+  if (conv) { location.hash = '#/ai/chat/' + conv.dataset.conv; if (window.innerWidth <= 900) document.getElementById('chatlist').classList.add('hidden'); return; }
+  const cp = e.target.closest('[data-copymsg]');
+  if (cp) {
+   const c = currentConvId() && IVEAI.chat.get(currentConvId());
+   const m = c && c.messages.find(x => x.id === cp.dataset.copymsg);
+   if (m) copyText(m.content);
+   return;
+  }
+  if (e.target.closest('[data-regen]')) {
+   const cid = currentConvId(); if (!cid) return;
+   const btn = e.target.closest('[data-regen]');
+   btn.textContent = '⟳ …';
+   IVEAI.chat.regenerate(cid).then(() => { renderChatMessages(cid); toast('Regenerated ✓'); })
+    .catch(err => { renderChatMessages(cid); toast('Regenerate failed: ' + err.message, true); });
+   return;
+  }
+  const sg = e.target.closest('[data-sugg]');
+  if (sg) {
+   const ta = document.getElementById('chatinput');
+   if (sg.dataset.sugg === 'remember that …') ta.value = 'remember that ';
+   else if (sg.dataset.sugg === 'idea: …') ta.value = 'idea: ';
+   else ta.value = sg.dataset.sugg;
+   ta.focus();
+  }
+ });
+ const form = document.getElementById('chatform');
+ form.onsubmit = ev => { ev.preventDefault(); submitChat(currentConvId()); };
+ const ta = document.getElementById('chatinput');
+ ta.addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); submitChat(currentConvId()); }
+ });
+ ta.focus();
+}
+
+/* --- quick capture view --- */
+let capState = { q: '', type: '', show: 'open' };
+function renderCapList(){
+ const grid = document.getElementById('capgrid'); if (!grid) return;
+ let list = IVEAI.captures.list({ type: capState.type || undefined, show: capState.show });
+ if (capState.q) { const q = capState.q.toLowerCase(); list = list.filter(c => c.text.toLowerCase().indexOf(q) >= 0); }
+ const stat = document.getElementById('capstat');
+ if (stat) { const all = IVEAI.captures.all(); stat.textContent = all.filter(c => !c.processed).length + ' open · ' + all.length + ' total'; }
+ if (!list.length) { grid.innerHTML = `<div class="empty">${capState.q || capState.type ? 'Nothing matches the current filter.' : 'Nothing captured yet — save your first thought above.'}</div>`; return; }
+ const projName = id => { const p = (D().projects||[]).find(x => x.id === id); return p ? p.title : ''; };
+ grid.innerHTML = list.map(c => `<div class="glass icard capitem" data-id="${esc(c.id)}">
+  <span class="tagchip" style="flex:none">${esc(c.type)}</span>
+  <div class="capbody">
+   <div style="font-size:.9rem;${c.processed?'color:#8aa0b8;text-decoration:line-through':''}">${esc(c.text)}</div>
+   <div class="icard-meta">${new Date(c.created).toLocaleString('en-MY',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}${c.projectId && projName(c.projectId) ? ' · 🚀 ' + esc(projName(c.projectId)) : ''}${c.memoryId ? ' · 🧠 in memory' : ''}</div>
+  </div>
+  <div class="acts">
+   <button class="abtn" data-capdone="${esc(c.id)}" title="${c.processed ? 'Reopen' : 'Mark done'}">${c.processed ? '↩' : '✓'}</button>
+   ${c.processed ? '' : `<button class="abtn" data-cappromote="${esc(c.id)}" title="Save as memory">🧠</button>`}
+   <button class="abtn" data-capedit="${esc(c.id)}" title="Edit">✎</button>
+   <button class="abtn del" data-capdel="${esc(c.id)}" title="Delete">🗑</button>
+  </div></div>`).join('');
+}
+function openCaptureEditor(c){
+ openForm('Edit capture',
+  [{k:'text',label:'Text',type:'textarea'},{k:'type',label:'Type',type:'select',opts:IVEAI.CAPTURE_TYPES.map(t => ({v:t,l:t}))}],
+  { text: c.text, type: c.type },
+  vals => {
+   if (!vals.text) { toast('Capture text is empty', true); return false; }
+   c.text = vals.text; c.type = vals.type;
+   IVEDB.save(); renderCapList(); toast('Saved ✓');
+  },
+  () => { if (confirm('Delete this capture?')) { IVEAI.captures.remove(c.id); IVEDB.save(); renderCapList(); toast('Deleted'); } });
+}
+function openPromoteForm(c){
+ openForm('Save as memory',
+  [{k:'title',label:'Title',ph:'Memory title'},{k:'category',label:'Category',type:'select',opts:IVEAI.CATEGORIES.map(x => ({v:x,l:x}))},{k:'importance',label:'Importance (1-5)',type:'select',opts:[1,2,3,4,5].map(n => ({v:String(n),l:'★'.repeat(n)}))}],
+  { title: c.text.slice(0, 60), category: 'episodic', importance: '3' },
+  vals => {
+   if (!vals.title) { toast('Give it a title', true); return false; }
+   IVEAI.captures.promote(c.id, { title: vals.title, category: vals.category, importance: parseInt(vals.importance, 10) });
+   IVEDB.save(); renderCapList(); toast('Saved to Memory ✓');
+  });
+}
+function initCaptures(){
+ const root = document.getElementById('airoot'); if (!root) return;
+ const ta = document.getElementById('captext');
+ const addCap = () => {
+  const text = ta.value.trim();
+  if (!text) return toast('Write something first', true);
+  const type = document.getElementById('captype').value;
+  const proj = document.getElementById('capproj').value || null;
+  IVEAI.captures.add(text, type, proj);
+  IVEDB.save();
+  ta.value = '';
+  if (capState.show === 'done') document.getElementById('capshow').value = capState.show = 'open';
+  renderCapList();
+  toast('Captured ✓');
+ };
+ document.getElementById('capadd').onclick = addCap;
+ ta.addEventListener('keydown', ev => { if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') { ev.preventDefault(); addCap(); } });
+ document.getElementById('capsearch').oninput = ev => { capState.q = ev.target.value; renderCapList(); };
+ document.getElementById('captypefilter').onchange = ev => { capState.type = ev.target.value; renderCapList(); };
+ document.getElementById('capshow').onchange = ev => { capState.show = ev.target.value; renderCapList(); };
+ document.getElementById('capgrid').addEventListener('click', e => {
+  const find = id => IVEAI.captures.all().find(x => x.id === id);
+  const done = e.target.closest('[data-capdone]');
+  if (done) { const c = find(done.dataset.capdone); if (c) { IVEAI.captures.setProcessed(c.id, !c.processed); IVEDB.save(); renderCapList(); } return; }
+  const pr = e.target.closest('[data-cappromote]');
+  if (pr) { const c = find(pr.dataset.cappromote); if (c) openPromoteForm(c); return; }
+  const ed = e.target.closest('[data-capedit]');
+  if (ed) { const c = find(ed.dataset.capedit); if (c) openCaptureEditor(c); return; }
+  const dl = e.target.closest('[data-capdel]');
+  if (dl) { const c = find(dl.dataset.capdel); if (c && confirm('Delete this capture?')) { IVEAI.captures.remove(c.id); IVEDB.save(); renderCapList(); toast('Deleted'); } }
+ });
+ renderCapList();
+}
+
+/* --- memory view --- */
+let memState = { q: '', cat: '', sort: 'updated' };
+function starsHtml(n){ return '<span class="imp">' + '★'.repeat(n) + '☆'.repeat(5 - n) + '</span>'; }
+function renderMemList(){
+ const grid = document.getElementById('memgrid'); if (!grid) return;
+ const list = IVEAI.memories.search(memState.q, { category: memState.cat || undefined, sort: memState.sort });
+ const all = IVEAI.memories.list();
+ const stats = document.getElementById('memstats');
+ if (stats) {
+  const cats = {};
+  all.forEach(m => { cats[m.category] = (cats[m.category] || 0) + 1; });
+  stats.innerHTML = `<div class="glass stat"><div class="n">${all.length}</div><div class="l">TOTAL</div></div>` +
+   IVEAI.CATEGORIES.map(c => cats[c] ? `<div class="glass stat"><div class="n">${cats[c]}</div><div class="l">${c.toUpperCase()}</div></div>` : '').join('');
+ }
+ if (!list.length) { grid.innerHTML = `<div class="empty">${memState.q || memState.cat ? 'No memories match the current filter.' : 'No memories yet — add one, or just tell the chat "remember that …".'}</div>`; return; }
+ if (memState.sort === 'created') {
+  const groups = IVEAI.memories.timeline().map(g => ({ ...g, items: g.items.filter(m => list.indexOf(m) >= 0) })).filter(g => g.items.length);
+  grid.innerHTML = groups.map(g => `<div class="h2">📅 ${esc(g.date)}</div><div class="grid">${g.items.map(memCardHtml).join('')}</div>`).join('');
+ } else {
+  grid.innerHTML = `<div class="grid">${list.map(memCardHtml).join('')}</div>`;
+ }
+}
+function memCardHtml(m){
+ return `<div class="glass icard" data-id="${esc(m.id)}">
+  <div class="icard-head"><span class="nm" style="cursor:pointer" data-memedit="${esc(m.id)}">${esc(m.title)}</span>${starsHtml(m.importance||0)}</div>
+  ${m.content ? `<div class="bodyprev">${esc(m.content)}</div>` : ''}
+  <div>${(m.tags||[]).map(t => `<span class="tagchip">${esc(t)}</span>`).join('')}<span class="tagchip" style="border-color:rgba(56,189,248,.3);color:#7dd3fc;background:rgba(56,189,248,.08)">${esc(m.category)}</span></div>
+  <div class="icard-meta">${m.source === 'chat' ? '💬 from chat · ' : m.source === 'capture' ? '📌 from capture · ' : ''}updated ${ago(m.updated||0)}</div>
+  <div class="acts2"><button class="abtn" data-memedit="${esc(m.id)}" title="Edit">✎ edit</button><span style="flex:1"></span><button class="abtn del" data-memdel="${esc(m.id)}" title="Delete">🗑</button></div></div>`;
+}
+function openMemForm(item){
+ openForm(item ? 'Edit memory' : 'New memory',
+  [{k:'title',label:'Title',ph:'What is this about?'},
+   {k:'content',label:'Content',type:'textarea'},
+   {k:'category',label:'Category',type:'select',opts:IVEAI.CATEGORIES.map(c => ({v:c,l:c}))},
+   {k:'tags',label:'Tags (comma separated)',ph:'work, idea'},
+   {k:'importance',label:'Importance',type:'select',opts:[1,2,3,4,5].map(n => ({v:String(n),l:'★'.repeat(n)}))}],
+  item ? { title: item.title, content: item.content, category: item.category, tags: (item.tags||[]).join(', '), importance: String(item.importance||3) } : { importance: '3' },
+  vals => {
+   if (!vals.title && !vals.content) { toast('Give it a title or content', true); return false; }
+   const patch = {
+    title: vals.title, content: vals.content, category: vals.category,
+    tags: vals.tags.split(',').map(t => t.trim()).filter(Boolean),
+    importance: parseInt(vals.importance, 10)
+   };
+   if (item) {
+    IVEAI.memories.update(item.id, patch);
+    const dups = IVEAI.memories.findDuplicates(IVEAI.memories.get(item.id));
+    if (dups.length) toast('⚠ Possible duplicate: "' + clip(dups[0].title, 40) + '"', true);
+   } else {
+    const candidate = { title: patch.title, content: patch.content };
+    const dups = IVEAI.memories.findDuplicates(candidate);
+    if (dups.length) toast('⚠ Possible duplicate of "' + clip(dups[0].title, 40) + '" — saved anyway', true);
+    IVEAI.memories.add(Object.assign({ source: 'manual' }, patch));
+   }
+   IVEDB.save(); renderMemList(); toast('Saved ✓');
+  },
+  item ? () => { if (confirm('Delete this memory?')) { IVEAI.memories.remove(item.id); IVEDB.save(); renderMemList(); toast('Memory deleted'); } } : null);
+}
+function initMemory(){
+ const root = document.getElementById('airoot'); if (!root) return;
+ document.getElementById('memsearch').oninput = ev => { memState.q = ev.target.value; renderMemList(); };
+ document.getElementById('memcat').onchange = ev => { memState.cat = ev.target.value; renderMemList(); };
+ document.getElementById('memsort').onchange = ev => { memState.sort = ev.target.value; renderMemList(); };
+ document.getElementById('memadd').onclick = () => openMemForm(null);
+ document.getElementById('memgrid').addEventListener('click', e => {
+  const ed = e.target.closest('[data-memedit]');
+  if (ed) { const m = IVEAI.memories.get(ed.dataset.memedit); if (m) openMemForm(m); return; }
+  const dl = e.target.closest('[data-memdel]');
+  if (dl) { const m = IVEAI.memories.get(dl.dataset.memdel); if (m && confirm('Delete memory "' + clip(m.title, 40) + '"?')) { IVEAI.memories.remove(m.id); IVEDB.save(); renderMemList(); toast('Memory deleted'); } }
+ });
+ renderMemList();
+}
+
 /* ---------------- render + events ---------------- */
 function render(){
  const {sec, sub} = route();
@@ -826,6 +1221,9 @@ function render(){
  if (sec==='files') loadFiles(sub === 'photos' ? 'image' : 'all');
  if (sec==='code' && sub==='repos') loadRepos();
  if (sec==='code' && sub==='repo') loadRepo(route().param);
+ if (sec==='ai' && sub==='chat') initChat();
+ if (sec==='ai' && sub==='captures') initCaptures();
+ if (sec==='ai' && sub==='memory') initMemory();
  if (sec==='files') loadQuota();
  if (sec==='home' && sub==='recent') { renderRecentChips(); const c = document.getElementById('clearh'); if (c) c.onclick = () => { try{localStorage.removeItem(HKEY);}catch(e){} renderRecentChips(); toast('History cleared'); }; }
  tick();

@@ -272,6 +272,7 @@ function route(){
 
 /* ---------------- helpers ---------------- */
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function clip(s, n){ s = String(s || '').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 function toast(msg, err){
  const t = document.getElementById('toast');
  t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
@@ -1177,17 +1178,18 @@ function openMemForm(item){
     tags: vals.tags.split(',').map(t => t.trim()).filter(Boolean),
     importance: parseInt(vals.importance, 10)
    };
+   let dup = '';
    if (item) {
     IVEAI.memories.update(item.id, patch);
     const dups = IVEAI.memories.findDuplicates(IVEAI.memories.get(item.id));
-    if (dups.length) toast('⚠ Possible duplicate: "' + clip(dups[0].title, 40) + '"', true);
+    if (dups.length) dup = ' — ⚠ possible duplicate: "' + clip(dups[0].title, 40) + '"';
    } else {
-    const candidate = { title: patch.title, content: patch.content };
-    const dups = IVEAI.memories.findDuplicates(candidate);
-    if (dups.length) toast('⚠ Possible duplicate of "' + clip(dups[0].title, 40) + '" — saved anyway', true);
+    const dups = IVEAI.memories.findDuplicates({ title: patch.title, content: patch.content });
+    if (dups.length) dup = ' — ⚠ possible duplicate of "' + clip(dups[0].title, 40) + '"';
     IVEAI.memories.add(Object.assign({ source: 'manual' }, patch));
    }
-   IVEDB.save(); renderMemList(); toast('Saved ✓');
+   IVEDB.save(); renderMemList();
+   toast('Saved ✓' + dup, !!dup);
   },
   item ? () => { if (confirm('Delete this memory?')) { IVEAI.memories.remove(item.id); IVEDB.save(); renderMemList(); toast('Memory deleted'); } } : null);
 }
@@ -1383,6 +1385,7 @@ document.getElementById('view').addEventListener('click', e => {
  const btn = e.target.closest('.abtn');
  if (btn) {
   const card = btn.closest('.acard');
+  if (!card) return; /* AI section uses .abtn outside app cards — its own handlers already acted */
   const id = card.dataset.id, cat = card.dataset.cat;
   const app = (D().apps[cat]||[]).find(a => a.id === id);
   if (!app) return;

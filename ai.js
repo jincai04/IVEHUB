@@ -401,7 +401,7 @@ window.IVEAI = (function () {
     opts = opts || {};
     const c = capList().find(x => x.id === id);
     if (!c) throw new Error('Capture not found');
-    const m = memoryAdd({ title: clip(c.text, 48), content: c.text, category: opts.category, importance: opts.importance, tags: [], source: 'capture' });
+    const m = memoryAdd({ title: clip(opts.title || c.text, 48), content: c.text, category: opts.category, importance: opts.importance, tags: [], source: 'capture' });
     c.memoryId = m.id;
     c.processed = true;
     return m;

@@ -14,7 +14,7 @@ const sessions = new Set(); // in-memory session tokens
 // ---- GLM (z.ai) proxy config — the API key never leaves the server ----
 const GLM_BASE = process.env.GLM_BASE || 'https://api.z.ai/api/paas/v4';
 const GLM_MODEL = process.env.GLM_MODEL || 'glm-4.5-flash';
-const GLM_TIMEOUT_MS = 60000;
+const GLM_TIMEOUT_MS = 180000; // web-search-augmented replies can take well over a minute
 // Optional: static portals (Netlify) authenticate with this key via the x-api-key
 // header instead of a session cookie (same auth model as the /api/usage proxy path).
 const IVE_API_KEY = process.env.IVE_API_KEY || '';
@@ -24,7 +24,8 @@ function glmKey() {
   try { return getKey(); } catch (e) { return null; }
 }
 
-/** Proxy a chat-completions request to GLM. `messages` = [{role, content}, ...] */
+/** Proxy a chat-completions request to GLM. `messages` = [{role, content}, ...]
+ * Lite plan: glm-4.5-flash chat is free; web_search (search-prime) is free too. */
 async function glmChat(messages) {
   const key = glmKey();
   if (!key) throw Object.assign(new Error('GLM API key not configured on the server (set GLM_API_KEY)'), { status: 503 });
@@ -35,7 +36,14 @@ async function glmChat(messages) {
     res = await fetch(GLM_BASE + '/chat/completions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ model: GLM_MODEL, messages, temperature: 0.6, stream: false }),
+      body: JSON.stringify({
+        model: GLM_MODEL,
+        messages,
+        temperature: 0.6,
+        stream: false,
+        // Free on the Lite coding plan — lets the model answer current-events questions.
+        tools: [{ type: 'web_search', web_search: { enable: true, search_engine: 'search-prime', search_result: false } }],
+      }),
       signal: ac.signal,
     });
   } catch (e) {

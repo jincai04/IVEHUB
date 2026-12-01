@@ -1,20 +1,21 @@
-// IVEZONE AI — local-first personal intelligence module (Phase 1).
+// IVEZONE AI — local-first personal intelligence module (Phase 2).
 // Pure logic, no DOM. UI lives in portal.html; storage via IVEDB (gdrive.js).
 // Fully usable offline: the Intelligence Router answers deterministic requests
-// with the Script Engine + IVEDB queries. AI providers are OPTIONAL.
+// with the Script Engine + IVEDB queries. AI providers are OPTIONAL — the GLM
+// (z.ai) provider calls the IVE backend proxy, never holding an API key here.
 //
 //   IVEAI.ai()                    -> ai section of IVEDB data (mutate + IVEDB.save())
 //   IVEAI.md(text)                -> safe markdown-lite -> HTML
 //   IVEAI.scripts                 -> evalExpr(expr), run(name, args), list()
-//   IVEAI.router.handle(text)     -> Promise<{reply, via, data}> (saves usage counters)
+//   IVEAI.router.handle(text, {history}) -> Promise<{reply, via, data}> (saves usage counters)
 //   IVEAI.memories                -> add/update/remove/get/search/timeline/categories/...
 //   IVEAI.captures                -> add/detectType/list/setProcessed/remove/promote/TYPES
 //   IVEAI.chat                    -> create/list/get/rename/remove/ask/regenerate/autoTitle
-//   IVEAI.providers               -> register/get/active/list (GLM = Phase 2 stub)
+//   IVEAI.providers               -> register/get/active/list/probe/status (GLM proxy client)
 window.IVEAI = (function () {
   'use strict';
 
-  const VERSION = '1.0.0';
+  const VERSION = '2.0.0';
   const CHAT_MAX_MESSAGES = 200; // per conversation, keeps the Drive JSON compact
 
   /** @typedef {'profile'|'preferences'|'projects'|'episodic'|'knowledge'|'decisions'} MemCategory */
@@ -658,8 +659,10 @@ window.IVEAI = (function () {
       + 'Type **help** for the full list.';
   }
 
-  /** Route + execute. Saves usage counters (caller should IVEDB.save() or use chat.ask). */
-  async function routerHandle(text) {
+  /** Route + execute. Saves usage counters (caller should IVEDB.save() or use chat.ask).
+   *  opts.history: prior [{role:'user'|'assistant', content}] for provider context. */
+  async function routerHandle(text, opts) {
+    opts = opts || {};
     const t = String(text || '').trim();
     if (!t) throw new Error('Empty message');
     for (const rule of RULES) {
@@ -678,7 +681,7 @@ window.IVEAI = (function () {
     const p = providersActive();
     if (p && p.available && p.available()) {
       try {
-        const reply = await p.chat(buildProviderMessages(t));
+        const reply = await p.chat(buildProviderMessages(t, opts.history));
         aiData().usage.aiCalls = (aiData().usage.aiCalls || 0) + 1;
         return { reply: String(reply), via: 'ai' };
       } catch (e) {
@@ -688,34 +691,134 @@ window.IVEAI = (function () {
     return { reply: fallbackReply(), via: 'local' };
   }
 
-  function buildProviderMessages(userText) {
+  /**
+   * Provider message payload: system context (persona + relevant memories) +
+   * recent conversation history + the new user message.
+   */
+  function buildProviderMessages(userText, history) {
     const limit = aiData().settings.contextMessages || 12;
-    return [{ role: 'user', content: userText }].slice(-limit);
+    const hist = (Array.isArray(history) ? history : [])
+      .filter(m => m && (m.role === 'user' || m.role === 'assistant') && m.content)
+      .slice(-limit)
+      .map(m => ({ role: m.role, content: String(m.content) }));
+    return [{ role: 'system', content: buildSystemPrompt(userText) }].concat(hist, [{ role: 'user', content: userText }]);
+  }
+
+  /** System prompt: persona + date + profile/preferences memories + memories relevant to the question. */
+  function buildSystemPrompt(userText) {
+    const parts = [
+      'You are IVEZONE AI, the personal assistant inside IVEZONE — a login-gated personal operations portal (apps, projects, notes, goals, files, GitHub repos).',
+      'Today is ' + new Date().toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.',
+      'Simple math, percentages, dates, memory recall and data searches are normally answered by the built-in local engine before you are asked — focus on open questions, explanations, writing and reasoning.'
+    ];
+    const prof = memorySearch('', { category: 'profile' })
+      .concat(memorySearch('', { category: 'preferences' }))
+      .sort((a, b) => (b.importance || 0) - (a.importance || 0))
+      .slice(0, 4);
+    const rel = memorySearch(userText, { sort: 'importance' }).filter(m => prof.indexOf(m) < 0).slice(0, 5);
+    const mems = prof.concat(rel);
+    if (mems.length) {
+      parts.push('Known context about the user (memories, most relevant first):\n'
+        + mems.map(m => '- [' + m.category + '] ' + clip(m.title, 60) + (m.content ? ' — ' + clip(m.content, 160) : '')).join('\n'));
+    }
+    parts.push('Reply concisely in markdown-lite (**bold**, `code`, - bullets). Use only the memories above for personal facts — never invent user data.');
+    return parts.join('\n\n');
   }
 
   /* ================================================================
    * PROVIDER MANAGER — unified interface, none required
    * ================================================================ */
   /**
-   * Provider interface (Phase 2 will implement the real GLM client server-side):
+   * Provider interface:
    *   {
    *     label: string,
-   *     available(): boolean,
+   *     available(): boolean,          // sync, uses cached probe result
+   *     probe(): Promise<boolean>,     // re-check backend availability
    *     chat(messages): Promise<string>,
-   *     stream?(messages): AsyncIterable<string>
    *   }
-   * API keys must NEVER live here (frontend). GLM calls will be proxied by the
-   * backend (env-var key + server-side session auth) in Phase 2.
+   * API keys must NEVER live in the frontend: GLM calls are proxied by the
+   * IVE backend (env-var key + auth there). The proxy base URL comes from
+   * config.js `aiProxy` (falls back to `tokenApi` — same backend).
    */
+  function aiConfig() {
+    const c = (typeof window !== 'undefined' && window.IVEZONE_CONFIG) || {};
+    const base = c.aiProxy || c.tokenApi || '';
+    return { base: String(base).replace(/\/$/, ''), apiKey: c.tokenKey || '' };
+  }
+  function glmHeaders(extra) {
+    const h = Object.assign({ Accept: 'application/json' }, extra || {});
+    const key = aiConfig().apiKey;
+    if (key) h['x-api-key'] = key;
+    return h;
+  }
+  let glmOk = false;      // cached availability (updated by probe / chat errors)
+  let glmProbed = false;  // has a probe ever completed?
+  let glmLastErr = '';
   const PROVIDERS = Object.create(null);
   PROVIDERS.glm = {
-    label: 'GLM API (planned — Phase 2, backend-proxied)',
-    available() { return false; },
-    async chat() { throw new Error('GLM integration arrives in Phase 2 — the system works fully offline until then'); }
+    label: 'GLM (z.ai) — via IVE backend',
+    available() { return glmOk; },
+    async probe() {
+      const { base } = aiConfig();
+      if (!base) { glmOk = false; glmProbed = true; glmLastErr = 'no proxy configured'; return false; }
+      try {
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(), 5000);
+        const r = await fetch(base + '/api/ai/status', { headers: glmHeaders(), signal: ac.signal });
+        clearTimeout(t);
+        const d = await r.json();
+        glmOk = !!(d && d.available === true);
+        glmLastErr = glmOk ? '' : (d && d.available === false ? 'server has no GLM key' : 'HTTP ' + r.status);
+      } catch (e) {
+        glmOk = false;
+        glmLastErr = e.name === 'AbortError' ? 'backend timeout' : e.message;
+      }
+      glmProbed = true;
+      return glmOk;
+    },
+    async chat(messages) {
+      const { base } = aiConfig();
+      if (!base) throw new Error('AI backend not configured (set aiProxy/tokenApi in config.js)');
+      let r;
+      try {
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(), 70000);
+        r = await fetch(base + '/api/ai/chat', {
+          method: 'POST',
+          headers: glmHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ messages }),
+          signal: ac.signal
+        });
+        clearTimeout(t);
+      } catch (e) {
+        glmOk = false;
+        throw new Error(e.name === 'AbortError' ? 'AI backend timed out' : 'AI backend unreachable');
+      }
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d || typeof d.reply !== 'string') {
+        if (r.status === 503) glmOk = false; // backend has no key — stop trying until next probe
+        throw new Error((d && d.error) || 'HTTP ' + r.status);
+      }
+      glmOk = true;
+      glmLastErr = '';
+      return d.reply;
+    }
   };
   function providersActive() {
     const name = aiData().settings && aiData().settings.provider;
     return name ? (PROVIDERS[name] || null) : null;
+  }
+  /** UI-facing provider status (no key material). */
+  function providersStatus() {
+    const p = providersActive();
+    return {
+      enabled: !!(aiData().settings && aiData().settings.provider),
+      provider: p ? p.label : '',
+      available: !!(p && p.available && p.available()),
+      probed: glmProbed,
+      lastError: glmLastErr,
+      proxyConfigured: !!aiConfig().base
+    };
   }
 
   /* ================================================================
@@ -769,10 +872,15 @@ window.IVEAI = (function () {
     if (!conv) throw new Error('Conversation not found');
     const content = String(text || '').trim();
     if (!content) throw new Error('Empty message');
+    const limit = aiData().settings.contextMessages || 12;
+    const history = conv.messages
+      .filter(m => m.role === 'user' || m.role === 'assistant')
+      .slice(-limit)
+      .map(m => ({ role: m.role, content: m.content }));
     conv.messages.push({ id: uid(), role: 'user', content, ts: Date.now() });
     let am;
     try {
-      const res = await routerHandle(content);
+      const res = await routerHandle(content, { history });
       am = { id: uid(), role: 'assistant', content: res.reply, ts: Date.now(), via: res.via, meta: res.data || null };
     } catch (e) {
       am = { id: uid(), role: 'assistant', content: '⚠ ' + (e && e.message || 'Something went wrong'), ts: Date.now(), via: 'error' };
@@ -797,7 +905,12 @@ window.IVEAI = (function () {
     for (let i = aiIdx - 1; i >= 0; i--) if (conv.messages[i].role === 'user') { userIdx = i; break; }
     if (userIdx < 0) throw new Error('No user message to regenerate from');
     const userText = conv.messages[userIdx].content;
-    const res = await routerHandle(userText);
+    const limit = aiData().settings.contextMessages || 12;
+    const history = conv.messages.slice(0, userIdx)
+      .filter(m => m.role === 'user' || m.role === 'assistant')
+      .slice(-limit)
+      .map(m => ({ role: m.role, content: m.content }));
+    const res = await routerHandle(userText, { history });
     conv.messages[aiIdx] = { id: uid(), role: 'assistant', content: res.reply, ts: Date.now(), via: res.via, meta: res.data || null };
     conv.updated = Date.now();
     save();
@@ -834,7 +947,9 @@ window.IVEAI = (function () {
       register(name, impl) { PROVIDERS[name] = impl; },
       get(name) { return PROVIDERS[name] || null; },
       list() { return Object.keys(PROVIDERS).map(k => ({ name: k, label: PROVIDERS[k].label, available: !!(PROVIDERS[k].available && PROVIDERS[k].available()) })); },
-      active: providersActive
+      active: providersActive,
+      probe(name) { const p = name ? PROVIDERS[name] : providersActive(); return p && p.probe ? p.probe() : Promise.resolve(false); },
+      status: providersStatus
     }
   };
 })();

@@ -67,6 +67,9 @@
  .abtn:hover{background:rgba(255,255,255,.07);color:#c7d4e4}
  .abtn.fav.on{color:#fbbf24;text-shadow:0 0 10px rgba(251,191,36,.5)}
  .abtn.del:hover{color:#f87171}
+ .glmchip{font-size:.78rem;letter-spacing:.5px}
+ .glmchip.on{color:#6ee7b7;background:rgba(110,231,183,.08)}
+ .glmchip.warn{color:#fbbf24;background:rgba(251,191,36,.08)}
  .empty{color:#5b7189;font-size:.85rem;padding:40px 20px;text-align:center;border:1px dashed rgba(255,255,255,.1);border-radius:16px}
  /* ---------- item cards (projects / brain) ---------- */
  .icard{padding:16px 18px;animation:fadeUp .5s ease both}
@@ -558,6 +561,7 @@ const VIEWS = {
     <div class="chathead">
      <button class="btn mobonly" id="chatsbtn">☰ CHATS</button>
      <span class="cht" id="chatheadtitle"></span>
+     <button class="abtn glmchip" id="glmchip" title="AI provider settings">💤 local</button>
      <button class="abtn" id="chren" title="Rename conversation">✎</button>
      <button class="abtn del" id="chdel" title="Delete conversation">🗑</button>
     </div>
@@ -954,8 +958,12 @@ function renderChatMessages(convId){
  const head = document.getElementById('chatheadtitle');
  if (head) head.textContent = conv ? conv.title : '';
  if (!conv || !conv.messages.length) {
+  const pst = IVEAI.providers.status();
+  const modeLine = pst.enabled && pst.available
+   ? '<b>GLM connected — free-form questions go to the AI; math, memory & data searches stay local.</b>'
+   : '<b>Local mode — everything works offline.</b>';
   msgs.innerHTML = `<div class="empty" style="margin:auto;max-width:520px"><div style="font-size:2.2rem;margin-bottom:10px">🤖</div>
-   <b>Local mode — everything works offline.</b><br><br>
+   ${modeLine}<br><br>
    Math · percentages · dates · memory (<code>remember that …</code>) · capture (<code>idea: …</code>)<br>
    search your notes/projects/tasks · project reports<br><br>Type <b>help</b> for the full list.</div>`;
   document.getElementById('suggbar').innerHTML = ['help','15% of 240','days until 2027-01-01','remember that …','idea: …','project report','search notes']
@@ -989,11 +997,41 @@ async function submitChat(convId){
  if (cid !== route().param) location.hash = '#/ai/chat/' + cid;
  else { renderConvList(cid); renderChatMessages(cid); }
 }
+/* ---------------- AI provider (GLM) chip + settings ---------------- */
+function updateGlmChip(){
+ const el = document.getElementById('glmchip'); if (!el) return;
+ const s = IVEAI.providers.status();
+ let t = '💤 local', cls = 'abtn glmchip', tip = 'AI provider — local mode (click to configure)';
+ if (s.enabled) {
+  if (s.available) { t = '✨ GLM'; cls += ' on'; tip = 'GLM connected — free-form questions answered by z.ai GLM via your backend. Click for settings.'; }
+  else { t = '⚠ GLM'; cls += ' warn'; tip = 'GLM enabled but unreachable: ' + (s.lastError || 'not probed yet') + '. Click for settings.'; }
+ }
+ el.textContent = t; el.className = cls; el.title = tip;
+}
+function openAISettings(){
+ const s = IVEAI.ai().settings;
+ openForm('AI Settings',
+  [{k:'provider',label:'AI provider (free-form questions)',type:'select',opts:[{v:'',l:'Local only — offline, no API'},{v:'glm',l:'GLM (z.ai) via IVE backend'}]},
+   {k:'contextMessages',label:'Context sent to GLM (prior messages, 2-24)',type:'number',ph:'12'}],
+  { provider: s.provider || '', contextMessages: s.contextMessages || 12 },
+  vals => {
+   const n = Math.max(2, Math.min(24, parseInt(vals.contextMessages, 10) || 12));
+   IVEAI.ai().settings.provider = vals.provider === 'glm' ? 'glm' : '';
+   IVEAI.ai().settings.contextMessages = n;
+   IVEDB.save();
+   updateGlmChip();
+   if (IVEAI.ai().settings.provider) IVEAI.providers.probe('glm').then(updateGlmChip);
+   toast(IVEAI.ai().settings.provider === 'glm' ? 'GLM enabled ✓' : 'Local-only mode');
+  });
+}
 function initChat(){
  const root = document.getElementById('airoot'); if (!root) return;
  const convId = currentConvId();
  renderConvList(convId);
  renderChatMessages(convId);
+ updateGlmChip();
+ document.getElementById('glmchip').onclick = openAISettings;
+ if (IVEAI.ai().settings.provider) IVEAI.providers.probe('glm').then(updateGlmChip);
  document.getElementById('newchat').onclick = () => { location.hash = '#/ai/chat/' + IVEAI.chat.create().id; };
  document.getElementById('convsearch').oninput = () => renderConvList(currentConvId());
  document.getElementById('chatsbtn').onclick = () => document.getElementById('chatlist').classList.toggle('hidden');

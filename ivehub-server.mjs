@@ -11,6 +11,46 @@ const USER = process.env.IVE_USER || (console.error("Set IVE_USER env var"), pro
 const COOKIE = 'ive_session';
 const sessions = new Set(); // in-memory session tokens
 
+// ---- GLM (z.ai) proxy config — the API key never leaves the server ----
+const GLM_BASE = process.env.GLM_BASE || 'https://api.z.ai/api/paas/v4';
+const GLM_MODEL = process.env.GLM_MODEL || 'glm-4.6';
+const GLM_TIMEOUT_MS = 60000;
+// Optional: static portals (Netlify) authenticate with this key via the x-api-key
+// header instead of a session cookie (same auth model as the /api/usage proxy path).
+const IVE_API_KEY = process.env.IVE_API_KEY || '';
+
+function glmKey() {
+  if (process.env.GLM_API_KEY) return process.env.GLM_API_KEY;
+  try { return getKey(); } catch (e) { return null; }
+}
+
+/** Proxy a chat-completions request to GLM. `messages` = [{role, content}, ...] */
+async function glmChat(messages) {
+  const key = glmKey();
+  if (!key) throw Object.assign(new Error('GLM API key not configured on the server (set GLM_API_KEY)'), { status: 503 });
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), GLM_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(GLM_BASE + '/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ model: GLM_MODEL, messages, temperature: 0.6, stream: false }),
+      signal: ac.signal,
+    });
+  } catch (e) {
+    throw Object.assign(new Error(e.name === 'AbortError' ? 'GLM request timed out' : 'GLM unreachable: ' + e.message), { status: 502 });
+  } finally { clearTimeout(t); }
+  const j = await res.json().catch(() => null);
+  if (!res.ok || !j) {
+    const msg = j && (j.error && j.error.message || j.msg) || ('HTTP ' + res.status);
+    throw Object.assign(new Error('GLM API error: ' + msg), { status: res.status === 429 ? 429 : 502 });
+  }
+  const reply = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+  if (typeof reply !== 'string') throw Object.assign(new Error('GLM returned no message content'), { status: 502 });
+  return reply;
+}
+
 function getKey() {
   const g = new DatabaseSync('C:/Users/tm/.openclaw/state/openclaw.sqlite', { readOnly: true });
   const row = g.prepare("SELECT value_json FROM config_machine_state WHERE state_key='authProfiles.store'").get();
@@ -511,6 +551,28 @@ function isAuthed(req) {
   return c && sessions.has(c.slice(COOKIE.length + 1));
 }
 
+/** Session cookie OR static x-api-key (for the Netlify portal / reverse-proxy path). */
+function authed(req) {
+  if (isAuthed(req)) return true;
+  const k = req.headers['x-api-key'];
+  return !!(IVE_API_KEY && k && k === IVE_API_KEY);
+}
+
+const AI_CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, x-api-key',
+};
+
+function readJson(req, limit) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', ch => { body += ch; if (body.length > limit) { req.destroy(); reject(new Error('Payload too large')); } });
+    req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(new Error('Invalid JSON body')); } });
+    req.on('error', reject);
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/login' && req.method === 'POST') {
@@ -544,9 +606,47 @@ const server = http.createServer(async (req, res) => {
     res.end(readFileSync('C:/Users/tm/scripts/ivehub-totoro.png'));
     return;
   }
-  if (!isAuthed(req)) {
+  // ---- AI proxy (GLM via z.ai) — key stays server-side ----
+  // (OPTIONS preflight is answered before the auth gate — preflights carry no credentials)
+  if (url.startsWith('/api/ai/') && req.method === 'OPTIONS') {
+    res.writeHead(204, AI_CORS);
+    res.end();
+    return;
+  }
+  if (!authed(req)) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(LOGIN_PAGE);
+    return;
+  }
+  if (url === '/api/ai/status' && req.method === 'GET') {
+    const key = glmKey();
+    res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, AI_CORS));
+    res.end(JSON.stringify({ available: !!key, model: GLM_MODEL }));
+    return;
+  }
+  if (url === '/api/ai/chat' && req.method === 'POST') {
+    let msgs;
+    try {
+      const body = await readJson(req, 2e5);
+      msgs = body.messages;
+      if (!Array.isArray(msgs) || !msgs.length) throw new Error('messages[] required');
+      msgs = msgs.map(m => ({ role: String(m.role), content: String(m.content) }))
+        .filter(m => ['user', 'assistant', 'system'].indexOf(m.role) >= 0 && m.content.trim());
+      if (!msgs.length) throw new Error('no valid messages');
+      if (msgs.length > 40) msgs = msgs.slice(-40);
+    } catch (e) {
+      res.writeHead(400, Object.assign({ 'Content-Type': 'application/json' }, AI_CORS));
+      res.end(JSON.stringify({ error: e.message }));
+      return;
+    }
+    try {
+      const reply = await glmChat(msgs);
+      res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, AI_CORS));
+      res.end(JSON.stringify({ reply }));
+    } catch (e) {
+      res.writeHead(e.status || 502, Object.assign({ 'Content-Type': 'application/json' }, AI_CORS));
+      res.end(JSON.stringify({ error: e.message }));
+    }
     return;
   }
   if (url === '/api/usage') {

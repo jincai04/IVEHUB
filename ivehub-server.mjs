@@ -13,7 +13,7 @@ const sessions = new Set(); // in-memory session tokens
 
 // ---- GLM (z.ai) proxy config — the API key never leaves the server ----
 const GLM_BASE = process.env.GLM_BASE || 'https://api.z.ai/api/paas/v4';
-const GLM_MODEL = process.env.GLM_MODEL || 'glm-4.6';
+const GLM_MODEL = process.env.GLM_MODEL || 'glm-4.5-flash';
 const GLM_TIMEOUT_MS = 60000;
 // Optional: static portals (Netlify) authenticate with this key via the x-api-key
 // header instead of a session cookie (same auth model as the /api/usage proxy path).

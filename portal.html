@@ -249,7 +249,7 @@ const D = () => IVEDB.data();
 /* ---------------- navigation ---------------- */
 const NAV = [
  {id:'home', icon:'🏠', label:'Home', subs:[['dashboard','My Dashboard'],['quick','Quick Access'],['recent','Recently Used'],['today','Today']]},
- {id:'apps', icon:'📁', label:'Applications', subs:[['business','Business Apps'],['databases','Databases'],['personal','Personal Apps'],['development','Development Apps'],['favorites','Favorites']]},
+ {id:'apps', icon:'📁', label:'Applications', subs:[['business','Business Apps'],['databases','Databases']]},
  {id:'files', icon:'🗂️', label:'Files', subs:[['myfiles','My Files'],['photos','Photos']]},
  {id:'code', icon:'💻', label:'Code', subs:[['repos','Repositories']]},
  {id:'projects', icon:'🚀', label:'Projects', subs:[['active','Active Projects'],['completed','Completed Projects'],['history','Project History']]},
@@ -259,7 +259,7 @@ const NAV = [
  {id:'life', icon:'🌱', label:'My Life', subs:[['goals','Goals'],['timeline','Timeline'],['records','Personal Records']]},
  {id:'settings', icon:'⚙️', label:'Settings', subs:[['appearance','Appearance'],['dashboard','Dashboard Customization'],['appmgmt','App Management'],['backup','Backup & Sync']]}
 ];
-const CATS = { business:'Business Apps', databases:'Databases', personal:'Personal Apps', development:'Development Apps' };
+const CATS = { business:'Business Apps', databases:'Databases' };
 
 function buildNav(){
  document.getElementById('nav').innerHTML = NAV.map(s =>
@@ -667,11 +667,6 @@ const VIEWS = {
     <label class="addbtn" style="cursor:pointer">⬆ IMPORT JSON<input type="file" id="impfile" accept=".json,application/json" style="display:none"></label>
    </div>
   </div>`;
- },
- 'apps/favorites'(){
-  const favs = favApps();
-  return `<div class="ph"><h1>Favorites</h1><div class="sub">Starred apps from every category</div></div>
-  <div class="grid">${favs.length ? favs.map(a => appCard(a, catOf(a))).join('') : '<div class="empty" style="grid-column:1/-1">Nothing starred yet — open a category and tap ★ on any app.</div>'}</div>`;
  }
 };
 for (const [cid, clabel] of Object.entries(CATS)) {
@@ -872,7 +867,6 @@ function openBrainEditor(key, item){
  },
  item ? () => { if (confirm('Delete this '+BRAIN_LABEL[key].toLowerCase()+'?')) { D().brain[key] = (D().brain[key]||[]).filter(x => x.id !== item.id); IVEDB.save(); closeModal(); render(); toast('Deleted'); } } : null);
 }
-function catOf(app){ for (const c of Object.keys(CATS)) if ((D().apps[c]||[]).some(x => x.id === app.id)) return c; return 'personal'; }
 function favApps(){ const f = D().favorites; return allApps().filter(a => f.indexOf(a.url) >= 0); }
 function appCard(a, cat){
  const fav = isFav(a.url);

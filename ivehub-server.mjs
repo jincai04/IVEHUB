@@ -1,62 +1,125 @@
-// IVEZONE portal + z.ai token monitor â€” http://localhost:3007
+// IVEZONE portal + z.ai token monitor — http://localhost:3007
 // Login-gated. Password via ENV IVE_PASS (default set below). Session cookie after login.
 import { DatabaseSync } from 'node:sqlite';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { GoogleGenAI } from '@google/genai';
 
-const PORT = 3007;
+const PORT = Number(process.env.PORT) || 3007;
 const PASS = process.env.IVE_PASS || (console.error("Set IVE_PASS env var"), process.exit(1));
 const USER = process.env.IVE_USER || (console.error("Set IVE_USER env var"), process.exit(1));
 const COOKIE = 'ive_session';
 const sessions = new Set(); // in-memory session tokens
 
-// ---- GLM (z.ai) proxy config — the API key never leaves the server ----
-const GLM_BASE = process.env.GLM_BASE || 'https://api.z.ai/api/paas/v4';
-const GLM_MODEL = process.env.GLM_MODEL || 'glm-4.5-flash';
-const GLM_TIMEOUT_MS = 180000; // web-search-augmented replies can take well over a minute
+// ---- Gemini (Google AI) proxy config — the API key never leaves the server ----
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+// Rolling alias: always resolves to the current free-tier flash-lite model, so the
+// default never goes stale. Override with GEMINI_MODEL (see README).
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-lite-latest';
+const GEMINI_TIMEOUT_MS = 25000;        // per-attempt request timeout
+const GEMINI_MAX_OUTPUT_TOKENS = 800;   // keep replies short and quota-friendly
+const AI_MAX_ATTEMPTS = 3;              // retry budget for transient errors only
+const AI_TOTAL_DEADLINE_MS = 55000;     // never retry past this (client gives up ~70s)
+const AI_RATE_WINDOW_MS = 60000;        // per-identity sliding window
+const AI_RATE_MAX = 20;                 // chat requests per window
 // Optional: static portals (Netlify) authenticate with this key via the x-api-key
 // header instead of a session cookie (same auth model as the /api/usage proxy path).
 const IVE_API_KEY = process.env.IVE_API_KEY || '';
 
-function glmKey() {
-  if (process.env.GLM_API_KEY) return process.env.GLM_API_KEY;
-  try { return getKey(); } catch (e) { return null; }
+let geminiClient = null;
+function gemini() {
+  // apiVersion v1beta: rolling aliases like gemini-flash-lite-latest are only
+  // served on v1beta (the SDK's v1 default 404s for them).
+  if (!geminiClient) geminiClient = new GoogleGenAI({ apiKey: GEMINI_API_KEY, httpOptions: { apiVersion: 'v1beta' } });
+  return geminiClient;
 }
 
-/** Proxy a chat-completions request to GLM. `messages` = [{role, content}, ...]
- * Lite plan: glm-4.5-flash chat is free; web_search (search-prime) is free too. */
-async function glmChat(messages) {
-  const key = glmKey();
-  if (!key) throw Object.assign(new Error('GLM API key not configured on the server (set GLM_API_KEY)'), { status: 503 });
-  const ac = new AbortController();
-  const t = setTimeout(() => ac.abort(), GLM_TIMEOUT_MS);
-  let res;
-  try {
-    res = await fetch(GLM_BASE + '/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        model: GLM_MODEL,
-        messages,
-        temperature: 0.6,
-        stream: false,
-        // Free on the Lite coding plan — lets the model answer current-events questions.
-        tools: [{ type: 'web_search', web_search: { enable: true, search_engine: 'search-prime', search_result: false } }],
-      }),
-      signal: ac.signal,
-    });
-  } catch (e) {
-    throw Object.assign(new Error(e.name === 'AbortError' ? 'GLM request timed out' : 'GLM unreachable: ' + e.message), { status: 502 });
-  } finally { clearTimeout(t); }
-  const j = await res.json().catch(() => null);
-  if (!res.ok || !j) {
-    const msg = j && (j.error && j.error.message || j.msg) || ('HTTP ' + res.status);
-    throw Object.assign(new Error('GLM API error: ' + msg), { status: res.status === 429 ? 429 : 502 });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/** Map [{role,content}] (role in user|assistant|system) to Gemini's
+ *  {systemInstruction, contents:[{role:'user'|'model', parts}]}. */
+function toGeminiContents(messages) {
+  const sys = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
+  const contents = messages
+    .filter(m => m.role !== 'system')
+    .map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+  // Gemini rejects requests whose last turn is a model turn ("Requests ending
+  // with a model turn are not supported") and empty contents — append a
+  // synthetic user turn so generation has something to respond to.
+  if (!contents.length || contents[contents.length - 1].role === 'model')
+    contents.push({ role: 'user', parts: [{ text: '(Continue the conversation.)' }] });
+  return { sys: sys || undefined, contents };
+}
+
+/** Retry with exponential backoff on transient errors (429/5xx/network).
+ *  Client errors (bad key, bad request) fail immediately. Hard attempt cap. */
+async function withRetries(fn) {
+  const started = Date.now();
+  let lastErr;
+  for (let attempt = 1; attempt <= AI_MAX_ATTEMPTS; attempt++) {
+    try { return await fn(); }
+    catch (e) {
+      lastErr = e;
+      if (e.transient !== true || attempt === AI_MAX_ATTEMPTS) break;
+      if (Date.now() - started > AI_TOTAL_DEADLINE_MS) break;
+      await sleep(1000 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 250)); // 1s, 2s + jitter
+    }
   }
-  const reply = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-  if (typeof reply !== 'string') throw Object.assign(new Error('GLM returned no message content'), { status: 502 });
-  return reply;
+  throw lastErr;
+}
+
+/** Map any thrown error to {status, code, friendly, transient} — friendly text goes
+ *  to the user, code goes to logs/UI. Never logs message content. */
+function classifyGeminiError(e) {
+  const msg = String((e && e.message) || e);
+  const status = (e && (e.status ?? e.code)) || 0;
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg) || /(^|\D)429(\D|$)/.test(msg))
+    return Object.assign(new Error('Gemini free-tier quota exhausted'), { status: 429, code: 'quota', transient: true, friendly: 'IVEbot hit its free-tier quota for now — your message is kept, try again in a minute.' });
+  if ((status === 400 && /API.?key/i.test(msg)) || status === 401 || status === 403 || /PERMISSION_DENIED/i.test(msg))
+    return Object.assign(new Error('Gemini API key invalid or lacks access'), { status: 503, code: 'not_configured', friendly: 'IVEbot is not configured right now (server-side AI key). Please contact the admin.' });
+  if (/timed? ?out|ETIMEDOUT|abort/i.test(msg))
+    return Object.assign(new Error('Gemini request timed out'), { status: 504, code: 'timeout', transient: true, friendly: 'IVEbot took too long to answer — please try again.' });
+  return Object.assign(new Error('Gemini upstream error: ' + msg), { status: 502, code: 'upstream', transient: true, friendly: 'IVEbot had a hiccup reaching its AI engine — please try again shortly.' });
+}
+
+/** Proxy a chat to Gemini. `messages` = [{role, content}, ...] */
+async function gemChat(messages) {
+  if (!GEMINI_API_KEY) throw Object.assign(new Error('GEMINI_API_KEY not set on the server'), { status: 503, code: 'not_configured', friendly: 'IVEbot AI is not configured yet.' });
+  const { sys, contents } = toGeminiContents(messages);
+  return withRetries(async () => {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), GEMINI_TIMEOUT_MS);
+    try {
+      const r = await gemini().models.generateContent({
+        model: GEMINI_MODEL,
+        contents,
+        config: {
+          systemInstruction: sys,
+          temperature: 0.6,
+          maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
+          abortSignal: ac.signal,
+        },
+      });
+      const text = r && r.text;
+      if (typeof text !== 'string' || !text.trim()) throw Object.assign(new Error('Gemini returned empty content'), { transient: false });
+      return text.trim();
+    } catch (e) {
+      throw classifyGeminiError(e);
+    } finally { clearTimeout(timer); }
+  });
+}
+
+// ---- per-identity rate limiting (identity = api key / session token; no content kept) ----
+const rateBuckets = new Map();
+function rateLimited(identity) {
+  const now = Date.now();
+  let arr = rateBuckets.get(identity);
+  if (!arr) { arr = []; rateBuckets.set(identity, arr); }
+  while (arr.length && now - arr[0] > AI_RATE_WINDOW_MS) arr.shift();
+  if (arr.length >= AI_RATE_MAX) return true;
+  arr.push(now);
+  return false;
 }
 
 function getKey() {
@@ -614,7 +677,7 @@ const server = http.createServer(async (req, res) => {
     res.end(readFileSync('C:/Users/tm/scripts/ivehub-totoro.png'));
     return;
   }
-  // ---- AI proxy (GLM via z.ai) — key stays server-side ----
+  // ---- AI proxy (Gemini via Google AI) — key stays server-side ----
   // (OPTIONS preflight is answered before the auth gate — preflights carry no credentials)
   if (url.startsWith('/api/ai/') && req.method === 'OPTIONS') {
     res.writeHead(204, AI_CORS);
@@ -627,9 +690,8 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (url === '/api/ai/status' && req.method === 'GET') {
-    const key = glmKey();
     res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, AI_CORS));
-    res.end(JSON.stringify({ available: !!key, model: GLM_MODEL }));
+    res.end(JSON.stringify({ available: !!GEMINI_API_KEY, model: GEMINI_MODEL, provider: 'gemini' }));
     return;
   }
   if (url === '/api/ai/chat' && req.method === 'POST') {
@@ -647,13 +709,19 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ error: e.message }));
       return;
     }
+    const identity = (req.headers['x-api-key'] || isAuthed(req) || 'anon') + '';
+    if (rateLimited(identity)) {
+      res.writeHead(429, Object.assign({ 'Content-Type': 'application/json' }, AI_CORS));
+      res.end(JSON.stringify({ error: 'Too many requests — take a short break and try again in a minute.', code: 'rate_limited' }));
+      return;
+    }
     try {
-      const reply = await glmChat(msgs);
+      const reply = await gemChat(msgs);
       res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, AI_CORS));
       res.end(JSON.stringify({ reply }));
     } catch (e) {
       res.writeHead(e.status || 502, Object.assign({ 'Content-Type': 'application/json' }, AI_CORS));
-      res.end(JSON.stringify({ error: e.message }));
+      res.end(JSON.stringify({ error: e.friendly || e.message, code: e.code || 'error' }));
     }
     return;
   }
@@ -671,5 +739,13 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end(MAIN_PAGE);
 });
-server.listen(PORT, () => console.log(`IVEZONE portal (login-gated) on http://localhost:${PORT}`));
+if (process.env.IVE_TEST_MODE === '1') {
+  // Test mode: expose the pure helpers without binding the port (used by unit tests).
+  exportOK();
+} else {
+  server.listen(PORT, () => console.log(`IVEZONE portal (login-gated) on http://localhost:${PORT}`));
+}
+function exportOK() { /* marker only — exports below are always evaluated */ }
+
+export { withRetries, classifyGeminiError, toGeminiContents, rateLimited, gemChat };
 

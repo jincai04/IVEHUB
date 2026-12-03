@@ -14,11 +14,11 @@ Data syncs through the user's own Google Drive (optional — works without it us
 ## Sections
 - **Home** — My Dashboard (token usage + favorites + recent), Quick Access, Recently Used, Today
 - **Files** — My Files / Photos — uploads go to an "IVEZONE Files" folder in your Google Drive (needs Drive connected), so the same files show on every device. Opens/downloads via drive.google.com links.
-- **AI** — Chat · Quick Capture · Memory — local-first (math, percentages, dates, memory recall, data searches — no API needed); free-form questions optionally go to GLM through your own backend (Phase 2).
+- **AI** — Chat · Quick Capture · Memory — local-first (math, percentages, dates, memory recall, data searches — no API needed); free-form questions optionally go to Google Gemini through your own backend (Phase 3).
 - **Code** — Repositories — **real GitHub repos** on your own account. Creating a repo here instantly creates it on GitHub; uploading files pushes real commits; deleting files/repos commits/deletes on GitHub. Each repo page shows the **GIT URL** (`https://github.com/<you>/<repo>.git`) with a clone/pull/push cheat sheet, folder browsing, per-file download via GitHub, and Download ZIP. Storage is GitHub's (free), not your Drive.
-- **Applications** — Business Apps / Databases (seeded from the old MGM, Lunar, MODU & Database hubs), Personal, Development, Favorites (★ any app)
-- **Projects / My Brain** — Phase 2 (structure visible in the sidebar)
-- **My Tech / My Life / Settings** — Phase 3
+- **Applications** — Business Apps / Databases (seeded from the old MGM, Lunar, MODU & Database hubs; ★ starring feeds Quick Access)
+- **Projects / My Brain** — projects, notes, ideas, knowledge, bookmarks
+- **My Tech / My Life / Settings** — servers, domains, devices, tools · goals, timeline, records · appearance, backup
 
 ## Google Drive sync (one-time setup, ~10 min)
 1. Go to https://console.cloud.google.com/ → create (or pick) a project.
@@ -53,18 +53,17 @@ Notes:
 `portal.html` reads usage from the IVE Token API (`tokenApi` in config.js).
 For Netlify to reach it while your PC is off, expose the API publicly and set `tokenApi` to that URL.
 
-## AI — optional GLM provider (Phase 2)
-The AI tab works fully offline. When you want free-form questions answered by a real model, enable GLM — calls are **proxied by your backend** (`ivehub-server.mjs`), so the z.ai API key never touches the browser.
+## AI — Gemini provider (Phase 3)
+The AI tab works fully offline. When you want free-form questions answered by a real model, enable **Google Gemini** — calls are **proxied by your backend** (`ivehub-server.mjs`), so the Gemini API key never touches the browser. The server uses the official `@google/genai` SDK (`npm install` first), with per-request timeout, exponential-backoff retries on transient errors, a per-identity rate limit (20 req/min), capped output tokens, and friendly fallbacks on quota exhaustion. Long conversations are compressed: older messages are summarized once and the summary is sent as context instead.
 
 Backend env vars (all optional except the key):
-- `GLM_API_KEY` — z.ai API key (if unset, the server falls back to its built-in key store; without either, `/api/ai/status` reports `available: false`)
-- `GLM_MODEL` — default `glm-4.6`
-- `GLM_BASE` — default `https://api.z.ai/api/paas/v4`
+- `GEMINI_API_KEY` — Google AI Studio API key (without it, `/api/ai/status` reports `available: false`)
+- `GEMINI_MODEL` — default `gemini-flash-lite-latest` (rolling alias, always a current free-tier model)
 - `IVE_API_KEY` — static key the static portal sends as `x-api-key` (same auth model as the usage API; session cookie also works)
 
-Endpoints: `GET /api/ai/status` → `{available, model}` · `POST /api/ai/chat` with `{messages:[{role,content}...]}` → `{reply}`.
+Endpoints: `GET /api/ai/status` → `{available, model, provider}` · `POST /api/ai/chat` with `{messages:[{role,content}...]}` → `{reply}`. On quota exhaustion the server returns HTTP 429 with a friendly message — the client keeps your message and you can retry.
 
-Portal side: `config.js` → `aiProxy` (empty = same URL as `tokenApi`). In **AI Chat**, click the provider chip (`💤 local` / `✨ GLM` / `⚠ GLM`) to open AI Settings: pick the provider and how many prior messages to send as context. When GLM is off or unreachable, everything still answers locally.
+Portal side: `config.js` → `aiProxy` (empty = same URL as `tokenApi`). In **AI Chat**, click the provider chip (`💤 local` / `✨ Gemini` / `⚠ Gemini`) to open AI Settings: pick the provider and how many prior messages to send as context. When Gemini is off, unreachable or out of quota, everything still answers locally.
 
 ## Local development
 ```

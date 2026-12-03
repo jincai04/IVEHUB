@@ -954,7 +954,7 @@ function renderChatMessages(convId){
  if (!conv || !conv.messages.length) {
   const pst = IVEAI.providers.status();
   const modeLine = pst.enabled && pst.available
-   ? '<b>GLM connected — free-form questions go to the AI; math, memory & data searches stay local.</b>'
+   ? '<b>Gemini connected — free-form questions go to the AI; math, memory & data searches stay local.</b>'
    : '<b>Local mode — everything works offline.</b>';
   msgs.innerHTML = `<div class="empty" style="margin:auto;max-width:520px"><div style="font-size:2.2rem;margin-bottom:10px">🤖</div>
    ${modeLine}<br><br>
@@ -991,31 +991,31 @@ async function submitChat(convId){
  if (cid !== route().param) location.hash = '#/ai/chat/' + cid;
  else { renderConvList(cid); renderChatMessages(cid); }
 }
-/* ---------------- AI provider (GLM) chip + settings ---------------- */
+/* ---------------- AI provider (Gemini) chip + settings ---------------- */
 function updateGlmChip(){
  const el = document.getElementById('glmchip'); if (!el) return;
  const s = IVEAI.providers.status();
  let t = '💤 local', cls = 'abtn glmchip', tip = 'AI provider — local mode (click to configure)';
  if (s.enabled) {
-  if (s.available) { t = '✨ GLM'; cls += ' on'; tip = 'GLM connected — free-form questions answered by z.ai GLM via your backend. Click for settings.'; }
-  else { t = '⚠ GLM'; cls += ' warn'; tip = 'GLM enabled but unreachable: ' + (s.lastError || 'not probed yet') + '. Click for settings.'; }
+  if (s.available) { t = '✨ Gemini'; cls += ' on'; tip = 'Gemini connected — free-form questions answered by Google Gemini via your backend. Click for settings.'; }
+  else { t = '⚠ Gemini'; cls += ' warn'; tip = 'Gemini enabled but unreachable: ' + (s.lastError || 'not probed yet') + '. Click for settings.'; }
  }
  el.textContent = t; el.className = cls; el.title = tip;
 }
 function openAISettings(){
  const s = IVEAI.ai().settings;
  openForm('AI Settings',
-  [{k:'provider',label:'AI provider (free-form questions)',type:'select',opts:[{v:'',l:'Local only — offline, no API'},{v:'glm',l:'GLM (z.ai) via IVE backend'}]},
-   {k:'contextMessages',label:'Context sent to GLM (prior messages, 2-24)',type:'number',ph:'12'}],
-  { provider: s.provider || '', contextMessages: s.contextMessages || 12 },
+  [{k:'provider',label:'AI provider (free-form questions)',type:'select',opts:[{v:'',l:'Local only — offline, no API'},{v:'gemini',l:'Google Gemini (free tier) via IVE backend'}]},
+   {k:'contextMessages',label:'Context sent to Gemini (prior messages, 2-24)',type:'number',ph:'12'}],
+  { provider: s.provider === 'glm' ? 'gemini' : (s.provider || ''), contextMessages: s.contextMessages || 12 },
   vals => {
    const n = Math.max(2, Math.min(24, parseInt(vals.contextMessages, 10) || 12));
-   IVEAI.ai().settings.provider = vals.provider === 'glm' ? 'glm' : '';
+   IVEAI.ai().settings.provider = vals.provider === 'gemini' ? 'gemini' : '';
    IVEAI.ai().settings.contextMessages = n;
    IVEDB.save();
    updateGlmChip();
-   if (IVEAI.ai().settings.provider) IVEAI.providers.probe('glm').then(updateGlmChip);
-   toast(IVEAI.ai().settings.provider === 'glm' ? 'GLM enabled ✓' : 'Local-only mode');
+   if (IVEAI.ai().settings.provider) IVEAI.providers.probe().then(updateGlmChip);
+   toast(IVEAI.ai().settings.provider === 'gemini' ? 'Gemini enabled ✓' : 'Local-only mode');
   });
 }
 function initChat(){
@@ -1025,7 +1025,7 @@ function initChat(){
  renderChatMessages(convId);
  updateGlmChip();
  document.getElementById('glmchip').onclick = openAISettings;
- if (IVEAI.ai().settings.provider) IVEAI.providers.probe('glm').then(updateGlmChip);
+ if (IVEAI.ai().settings.provider) IVEAI.providers.probe().then(updateGlmChip);
  document.getElementById('newchat').onclick = () => { location.hash = '#/ai/chat/' + IVEAI.chat.create().id; };
  document.getElementById('convsearch').oninput = () => renderConvList(currentConvId());
  document.getElementById('chatsbtn').onclick = () => document.getElementById('chatlist').classList.toggle('hidden');

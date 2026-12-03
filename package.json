@@ -1,0 +1,17 @@
+{
+  "name": "ivehub-server",
+  "version": "2.1.0",
+  "private": true,
+  "description": "IVEZONE portal backend — login-gated static hosting + Gemini AI proxy + usage meter",
+  "type": "module",
+  "main": "ivehub-server.mjs",
+  "scripts": {
+    "start": "node ivehub-server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@google/genai": "^3.7.0"
+  }
+}

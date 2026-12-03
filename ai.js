@@ -1,8 +1,8 @@
-// IVEZONE AI — local-first personal intelligence module (Phase 2).
+// IVEZONE AI — local-first personal intelligence module (Phase 3: Gemini).
 // Pure logic, no DOM. UI lives in portal.html; storage via IVEDB (gdrive.js).
 // Fully usable offline: the Intelligence Router answers deterministic requests
-// with the Script Engine + IVEDB queries. AI providers are OPTIONAL — the GLM
-// (z.ai) provider calls the IVE backend proxy, never holding an API key here.
+// with the Script Engine + IVEDB queries. AI providers are OPTIONAL — the Gemini
+// provider calls the IVE backend proxy, never holding an API key here.
 //
 //   IVEAI.ai()                    -> ai section of IVEDB data (mutate + IVEDB.save())
 //   IVEAI.md(text)                -> safe markdown-lite -> HTML
@@ -11,11 +11,11 @@
 //   IVEAI.memories                -> add/update/remove/get/search/timeline/categories/...
 //   IVEAI.captures                -> add/detectType/list/setProcessed/remove/promote/TYPES
 //   IVEAI.chat                    -> create/list/get/rename/remove/ask/regenerate/autoTitle
-//   IVEAI.providers               -> register/get/active/list/probe/status (GLM proxy client)
+//   IVEAI.providers               -> register/get/active/list/probe/status (Gemini proxy client)
 window.IVEAI = (function () {
   'use strict';
 
-  const VERSION = '2.0.0';
+  const VERSION = '2.1.0';
   const CHAT_MAX_MESSAGES = 200; // per conversation, keeps the Drive JSON compact
 
   /** @typedef {'profile'|'preferences'|'projects'|'episodic'|'knowledge'|'decisions'} MemCategory */
@@ -681,7 +681,7 @@ window.IVEAI = (function () {
     const p = providersActive();
     if (p && p.available && p.available()) {
       try {
-        const reply = await p.chat(buildProviderMessages(t, opts.history));
+        const reply = await p.chat(buildProviderMessages(t, opts.history, opts.summary));
         aiData().usage.aiCalls = (aiData().usage.aiCalls || 0) + 1;
         return { reply: String(reply), via: 'ai' };
       } catch (e) {
@@ -692,25 +692,27 @@ window.IVEAI = (function () {
   }
 
   /**
-   * Provider message payload: system context (persona + relevant memories) +
-   * recent conversation history + the new user message.
+   * Provider message payload: system context (persona + rolling summary +
+   * relevant memories) + recent conversation history + the new user message.
    */
-  function buildProviderMessages(userText, history) {
+  function buildProviderMessages(userText, history, summary) {
     const limit = aiData().settings.contextMessages || 12;
     const hist = (Array.isArray(history) ? history : [])
       .filter(m => m && (m.role === 'user' || m.role === 'assistant') && m.content)
       .slice(-limit)
       .map(m => ({ role: m.role, content: String(m.content) }));
-    return [{ role: 'system', content: buildSystemPrompt(userText) }].concat(hist, [{ role: 'user', content: userText }]);
+    return [{ role: 'system', content: buildSystemPrompt(userText, summary) }].concat(hist, [{ role: 'user', content: userText }]);
   }
 
-  /** System prompt: persona + date + profile/preferences memories + memories relevant to the question. */
-  function buildSystemPrompt(userText) {
+  /** System prompt: persona + date + rolling summary + profile/preferences memories + memories relevant to the question. */
+  function buildSystemPrompt(userText, summary) {
     const parts = [
-      'You are IVEZONE AI, the personal assistant inside IVEZONE — a login-gated personal operations portal (apps, projects, notes, goals, files, GitHub repos).',
+      'You are IVEZONE AI (IVEbot), the personal assistant inside IVEZONE — a login-gated personal operations portal (apps, projects, notes, goals, files, GitHub repos).',
+      'Reply in the same language the user writes in (English, Chinese or Bahasa Malaysia).',
       'Today is ' + new Date().toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.',
       'Simple math, percentages, dates, memory recall and data searches are normally answered by the built-in local engine before you are asked — focus on open questions, explanations, writing and reasoning.'
     ];
+    if (summary) parts.push('Summary of the earlier part of this conversation (older messages were compressed):\n' + summary);
     const prof = memorySearch('', { category: 'profile' })
       .concat(memorySearch('', { category: 'preferences' }))
       .sort((a, b) => (b.importance || 0) - (a.importance || 0))
@@ -736,7 +738,7 @@ window.IVEAI = (function () {
    *     probe(): Promise<boolean>,     // re-check backend availability
    *     chat(messages): Promise<string>,
    *   }
-   * API keys must NEVER live in the frontend: GLM calls are proxied by the
+   * API keys must NEVER live in the frontend: Gemini calls are proxied by the
    * IVE backend (env-var key + auth there). The proxy base URL comes from
    * config.js `aiProxy` (falls back to `tokenApi` — same backend).
    */
@@ -745,36 +747,36 @@ window.IVEAI = (function () {
     const base = c.aiProxy || c.tokenApi || '';
     return { base: String(base).replace(/\/$/, ''), apiKey: c.tokenKey || '' };
   }
-  function glmHeaders(extra) {
+  function aiHeaders(extra) {
     const h = Object.assign({ Accept: 'application/json' }, extra || {});
     const key = aiConfig().apiKey;
     if (key) h['x-api-key'] = key;
     return h;
   }
-  let glmOk = false;      // cached availability (updated by probe / chat errors)
-  let glmProbed = false;  // has a probe ever completed?
-  let glmLastErr = '';
+  let gemOk = false;      // cached availability (updated by probe / chat errors)
+  let gemProbed = false;  // has a probe ever completed?
+  let gemLastErr = '';
   const PROVIDERS = Object.create(null);
-  PROVIDERS.glm = {
-    label: 'GLM (z.ai) — via IVE backend',
-    available() { return glmOk; },
+  PROVIDERS.gemini = {
+    label: 'Google Gemini — via IVE backend',
+    available() { return gemOk; },
     async probe() {
       const { base } = aiConfig();
-      if (!base) { glmOk = false; glmProbed = true; glmLastErr = 'no proxy configured'; return false; }
+      if (!base) { gemOk = false; gemProbed = true; gemLastErr = 'no proxy configured'; return false; }
       try {
         const ac = new AbortController();
         const t = setTimeout(() => ac.abort(), 5000);
-        const r = await fetch(base + '/api/ai/status', { headers: glmHeaders(), signal: ac.signal });
+        const r = await fetch(base + '/api/ai/status', { headers: aiHeaders(), signal: ac.signal });
         clearTimeout(t);
         const d = await r.json();
-        glmOk = !!(d && d.available === true);
-        glmLastErr = glmOk ? '' : (d && d.available === false ? 'server has no GLM key' : 'HTTP ' + r.status);
+        gemOk = !!(d && d.available === true);
+        gemLastErr = gemOk ? '' : (d && d.available === false ? 'server has no GEMINI_API_KEY' : 'HTTP ' + r.status);
       } catch (e) {
-        glmOk = false;
-        glmLastErr = e.name === 'AbortError' ? 'backend timeout' : e.message;
+        gemOk = false;
+        gemLastErr = e.name === 'AbortError' ? 'backend timeout' : e.message;
       }
-      glmProbed = true;
-      return glmOk;
+      gemProbed = true;
+      return gemOk;
     },
     async chat(messages) {
       const { base } = aiConfig();
@@ -785,27 +787,28 @@ window.IVEAI = (function () {
         const t = setTimeout(() => ac.abort(), 70000);
         r = await fetch(base + '/api/ai/chat', {
           method: 'POST',
-          headers: glmHeaders({ 'Content-Type': 'application/json' }),
+          headers: aiHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ messages }),
           signal: ac.signal
         });
         clearTimeout(t);
       } catch (e) {
-        glmOk = false;
+        gemOk = false;
         throw new Error(e.name === 'AbortError' ? 'AI backend timed out' : 'AI backend unreachable');
       }
       const d = await r.json().catch(() => null);
       if (!r.ok || !d || typeof d.reply !== 'string') {
-        if (r.status === 503) glmOk = false; // backend has no key — stop trying until next probe
+        if (r.status === 503) gemOk = false; // backend has no key — stop trying until next probe
         throw new Error((d && d.error) || 'HTTP ' + r.status);
       }
-      glmOk = true;
-      glmLastErr = '';
+      gemOk = true;
+      gemLastErr = '';
       return d.reply;
     }
   };
   function providersActive() {
-    const name = aiData().settings && aiData().settings.provider;
+    let name = aiData().settings && aiData().settings.provider;
+    if (name === 'glm') name = 'gemini'; // v2.0 legacy setting — GLM replaced by Gemini in v2.1
     return name ? (PROVIDERS[name] || null) : null;
   }
   /** UI-facing provider status (no key material). */
@@ -815,8 +818,8 @@ window.IVEAI = (function () {
       enabled: !!(aiData().settings && aiData().settings.provider),
       provider: p ? p.label : '',
       available: !!(p && p.available && p.available()),
-      probed: glmProbed,
-      lastError: glmLastErr,
+      probed: gemProbed,
+      lastError: gemLastErr,
       proxyConfigured: !!aiConfig().base
     };
   }
@@ -880,7 +883,7 @@ window.IVEAI = (function () {
     conv.messages.push({ id: uid(), role: 'user', content, ts: Date.now() });
     let am;
     try {
-      const res = await routerHandle(content, { history });
+      const res = await routerHandle(content, { history, summary: conv.summary });
       am = { id: uid(), role: 'assistant', content: res.reply, ts: Date.now(), via: res.via, meta: res.data || null };
     } catch (e) {
       am = { id: uid(), role: 'assistant', content: '⚠ ' + (e && e.message || 'Something went wrong'), ts: Date.now(), via: 'error' };
@@ -891,7 +894,38 @@ window.IVEAI = (function () {
     const userCount = conv.messages.filter(m => m.role === 'user').length;
     if (userCount === 1 || conv.title === 'New chat') conv.title = chatAutoTitle(content);
     save();
+    if (am.via === 'ai') chatSummarizeIfNeeded(conv); // fire-and-forget rolling compression
     return am;
+  }
+
+  /** Rolling context-window compression: once a conversation outgrows the
+   *  configured context window, summarize the older half once (via the active
+   *  provider) and keep it in conv.summary — it is then prepended to the system
+   *  prompt on every later turn. Best-effort; never blocks or fails the chat.
+   *  Per-conversation summaries mean no cross-conversation state is shared. */
+  let summarizeBusy = false;
+  async function chatSummarizeIfNeeded(conv) {
+    if (summarizeBusy) return;
+    const keep = Math.max(2, Math.min(24, aiData().settings.contextMessages || 12));
+    const msgs = (conv.messages || []).filter(m => m.role === 'user' || m.role === 'assistant');
+    const overflow = msgs.length - (keep + 4);
+    if (overflow < 6) return; // not enough history yet
+    if (typeof conv.summary === 'string' && (conv.summarizedUpTo || 0) >= overflow) return; // already current
+    const p = providersActive();
+    if (!p || !p.available()) return;
+    summarizeBusy = true;
+    try {
+      const older = msgs.slice(0, overflow);
+      const transcript = older.map(m => (m.role === 'user' ? 'User' : 'IVEbot') + ': ' + clip(String(m.content), 400)).join('\n');
+      const summary = await p.chat([
+        { role: 'system', content: 'You compress chat history. Output ONLY a terse bullet summary (max 80 words) of the facts, decisions and open threads. No preamble, no headings.' },
+        { role: 'user', content: transcript }
+      ]);
+      conv.summary = clip(String(summary), 900);
+      conv.summarizedUpTo = overflow;
+      save();
+    } catch (e) { /* best-effort */ }
+    finally { summarizeBusy = false; }
   }
 
   /** Re-run the pipeline for the last exchange. Saves. */
@@ -910,7 +944,7 @@ window.IVEAI = (function () {
       .filter(m => m.role === 'user' || m.role === 'assistant')
       .slice(-limit)
       .map(m => ({ role: m.role, content: m.content }));
-    const res = await routerHandle(userText, { history });
+    const res = await routerHandle(userText, { history, summary: conv.summary });
     conv.messages[aiIdx] = { id: uid(), role: 'assistant', content: res.reply, ts: Date.now(), via: res.via, meta: res.data || null };
     conv.updated = Date.now();
     save();

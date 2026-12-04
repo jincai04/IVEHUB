@@ -54,19 +54,31 @@ Notes:
 For Netlify to reach it while your PC is off, expose the API publicly and set `tokenApi` to that URL.
 
 ## AI — Gemini provider (Phase 3)
-The AI tab works fully offline. When you want free-form questions answered by a real model, enable **Google Gemini** — calls are **proxied by your backend** (`ivehub-server.mjs`), so the Gemini API key never touches the browser. The server uses the official `@google/genai` SDK (`npm install` first), with per-request timeout, exponential-backoff retries on transient errors, a per-identity rate limit (20 req/min), capped output tokens, and friendly fallbacks on quota exhaustion. Long conversations are compressed: older messages are summarized once and the summary is sent as context instead.
+The AI tab works fully offline. When you want free-form questions answered by a real model, enable **Google Gemini** — calls are **proxied server-side**, so the Gemini API key never touches the browser. Replies use the official `@google/genai` SDK with per-request timeout, capped output tokens, and friendly fallbacks on quota exhaustion (429 with a friendly message — the client keeps your message so you can retry). Long conversations are compressed: older messages are summarized once and the summary is sent as context instead.
 
-Backend env vars (all optional except the key):
+Endpoints (either deployment): `GET /api/ai/status` → `{available, model, provider}` · `POST /api/ai/chat` with `{messages:[{role,content}...]}` (max 40) → `{reply}`. Auth: `x-api-key` header must equal `IVE_API_KEY`.
+
+Portal side: `config.js` → `aiProxy` (currently the Netlify site itself). In **AI Chat**, click the provider chip (`💤 local` / `✨ Gemini` / `⚠ Gemini`) to open AI Settings: pick the provider and how many prior messages to send as context. When Gemini is off, unreachable or out of quota, everything still answers locally.
+
+### Deployment option A — everything on Netlify (recommended, no server box)
+The proxy runs as **Netlify Functions** (`netlify/functions/`) and is mounted at `/api/ai/*` by `netlify.toml` redirects:
+1. Push this repo, then in Netlify either connect the repo (git-linked, auto-deploys) or `npx netlify deploy --prod` from the repo folder.
+2. Site settings → **Environment variables**: add `GEMINI_API_KEY` (Google AI Studio key) and `IVE_API_KEY` (must match `tokenKey` in `config.js`).
+3. Redeploy so the env vars take effect. Verify: `curl https://ivezone.netlify.app/api/ai/status -H "x-api-key: <IVE_API_KEY>"` → `{"available":true,...}`.
+Notes: functions are stateless — history is carried client-side and old turns are summarized in the browser, same as self-hosted. Rate limiting is per-function-isolate (approximate); the `x-api-key` check is the main gate. Single Gemini attempt per call (serverless timeout budget), retry by resending.
+
+### Deployment option B — self-hosted backend
+`ivehub-server.mjs` (Node ≥20, `npm install`) serves `/api/ai/*` with the same contract plus retries/backoff and server-side session auth. Env vars (all optional except the key):
 - `GEMINI_API_KEY` — Google AI Studio API key (without it, `/api/ai/status` reports `available: false`)
-- `GEMINI_MODEL` — default `gemini-flash-lite-latest` (rolling alias, always a current free-tier model)
-- `IVE_API_KEY` — static key the static portal sends as `x-api-key` (same auth model as the usage API; session cookie also works)
-
-Endpoints: `GET /api/ai/status` → `{available, model, provider}` · `POST /api/ai/chat` with `{messages:[{role,content}...]}` → `{reply}`. On quota exhaustion the server returns HTTP 429 with a friendly message — the client keeps your message and you can retry.
-
-Portal side: `config.js` → `aiProxy` (empty = same URL as `tokenApi`). In **AI Chat**, click the provider chip (`💤 local` / `✨ Gemini` / `⚠ Gemini`) to open AI Settings: pick the provider and how many prior messages to send as context. When Gemini is off, unreachable or out of quota, everything still answers locally.
+- `GEMINI_MODEL` — default `gemini-flash-lite-latest` (rolling alias, always a current free-tier model; only served on API v1beta — the server pins this)
+- `IVE_API_KEY` — static key the static portal sends as `x-api-key` (session cookie also works)
+- `PORT` — default 3007
+Then set `aiProxy` in `config.js` to that server's URL.
 
 ## Local development
 ```
 npx serve .
 ```
 then open http://localhost:3000 and log in with the creds from `config.js`.
+For AI locally, run `ivehub-server.mjs` with `GEMINI_API_KEY` set and point `aiProxy` at `http://localhost:3007`.
+

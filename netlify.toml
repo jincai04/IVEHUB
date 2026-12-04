@@ -1,0 +1,23 @@
+# IVEZONE on Netlify — static portal + serverless Gemini proxy.
+# Env vars to set in Netlify UI (Site settings → Environment variables):
+#   GEMINI_API_KEY — Google AI Studio key (never committed)
+#   IVE_API_KEY    — must match tokenKey in config.js (static portal sends it as x-api-key)
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[[redirects]]
+  from = "/api/ai/status"
+  to = "/.netlify/functions/ai-status"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/ai/chat"
+  to = "/.netlify/functions/ai-chat"
+  status = 200
+  force = true
+  methods = ["POST", "OPTIONS"]

@@ -5,8 +5,9 @@ window.IVEZONE_CONFIG = {
   // IVE Token API (the local backend that checks OpenClaw usage)
   tokenApi: 'https://monitoring.genset.com.my/zai-usage-api',
   tokenKey: 'a2d186f57f1fc01ffcb0b4bc1e53d8e34c921cbeab3f7a44',
-  // AI provider proxy (Google Gemini via the IVE backend). Empty = use tokenApi (same backend).
-  aiProxy: '',
+  // AI provider proxy (Google Gemini via Netlify Functions on this same site —
+  // see netlify.toml /api/ai/* redirects; key lives in Netlify env vars).
+  aiProxy: 'https://ivezone.netlify.app',
   // Google Drive sync (optional until set — see README for setup steps)
   google: {
     clientId: '254584038567-73jmgttre30emq6l83lpgttvsu7s8aat.apps.googleusercontent.com'

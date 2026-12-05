@@ -43,15 +43,34 @@ function classifyGeminiError(e) {
   return { status: 502, code: 'upstream', friendly: 'IVEbot had a hiccup reaching its AI engine — please try again shortly.' };
 }
 
-/** One Gemini call (single attempt — serverless timeout budget is tight). */
+/** One Gemini call with a fast retry inside the serverless timeout budget.
+ *  Attempt 2 happens only if attempt 1 failed fast (<2.5s) with an upstream
+ *  (5xx/network) error — total wall time stays under ~9.5s (Netlify: 10s). */
+const FN_DEADLINE_MS = 9200;
+
 async function gemChat(messages) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return { ok: false, status: 503, code: 'not_configured', friendly: 'IVEbot AI is not configured yet.' };
   const { GoogleGenAI } = await import('@google/genai');
   const ai = new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta' } });
   const { sys, contents } = toGeminiContents(messages);
+  const t0 = Date.now();
+  let last;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    last = await once(ai, sys, contents, Math.min(GEMINI_TIMEOUT_MS, FN_DEADLINE_MS - (Date.now() - t0)));
+    if (last.ok) return last;
+    if (attempt === 1 && last.code === 'upstream' && Date.now() - t0 < 2500) {
+      await new Promise(res => setTimeout(res, 400)); // quick second shot on transient 5xx
+      continue;
+    }
+    break;
+  }
+  return last;
+}
+
+async function once(ai, sys, contents, budgetMs) {
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), GEMINI_TIMEOUT_MS);
+  const timer = setTimeout(() => ac.abort(), budgetMs);
   try {
     const r = await ai.models.generateContent({
       model: GEMINI_MODEL,
